@@ -361,8 +361,9 @@ private extension SessionController {
         take.session.endWithCommand(at: match.start)
         onVoiceCommand?(match.command)
         guard match.command != .discard else { return cancel() }
-        saveDraft(take)
         finish()
+        // After the clock starts, so the disk write isn't in the 50 ms; recovery needs `commandAt` if Koe quits now.
+        if take.delivered == nil, FileManager.default.fileExists(atPath: take.folder.url.path) { saveDraft(take) }
     }
 
     /// Waits once for the last words, for what is left of the budget; then the copy is made and refined later.

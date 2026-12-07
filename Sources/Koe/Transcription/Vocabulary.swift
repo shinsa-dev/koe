@@ -20,6 +20,7 @@ final class Vocabulary {
     @ObservationIgnored private var settings = KoeSettings()
     /// The words the dictionary was last built from, before it drops duplicates.
     @ObservationIgnored private var built: [String]?
+    @ObservationIgnored private var hintsName = false
 
     @ObservationIgnored private let cache: URL
     @ObservationIgnored private let home: URL
@@ -45,12 +46,15 @@ final class Vocabulary {
 
     private func rebuild() {
         let words = DictionaryWords.list(settings: settings, learned: learned)
-        guard words != built else { return }
+        guard words != built || hintsName != !settings.voiceCommands.isEmpty else { return }
         built = words
+        hintsName = !settings.voiceCommands.isEmpty
         let yours = settings.dictionaryWords.count
         dictionary = CustomDictionary(words: Array(words.prefix(yours)), learned: Array(words.dropFirst(yours)),
                                       isOrdinary: OrdinaryWords.check)
-        hints.words = DictionaryWords.hints(dictionary.entries)
+        // Apple's model leans to "Koe" for the name the voice commands start with, rather than Coe or Koi.
+        let name = settings.voiceCommands.isEmpty ? [] : ["Koe"]
+        hints.words = name + DictionaryWords.hints(dictionary.entries).filter { $0 != "Koe" }
         // The spell checker's first answer takes about 12 ms; pay it now, not in a session's copy.
         _ = OrdinaryWords.contains("koe")
         Self.log.info("Dictionary has \(words.count) words")

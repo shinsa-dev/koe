@@ -22,7 +22,7 @@ is a dark HUD, like the notch: Shinsa's dark canvas over a blur of what is behin
 (`floatingSurface`, `Palette.hudRing`), dark whatever the theme. Copy is sentence case, full sentences, no em dashes.
 
 - One window: Settings, one page with no tabs: Koe's icon and name, then Shinsa's cards for Permissions, Dictation (with the Dictionary card under Transcription),
-  While you dictate, When you finish and General. No system toolbar; the page fades out under the window's controls. First launch
+  While you dictate, Voice commands, When you finish and General. No system toolbar; the page fades out under the window's controls. First launch
   opens it. Every shortcut can be changed: click it and press the new keys (`ShortcutRow`). Starting and
   finishing (Fn alone, watched by `FnKey` as Carbon cannot hold it; it needs Accessibility, and its monitors are added again once Accessibility flips, so no relaunch is needed. Koe only listens, so "Press 🌐 key to" in Keyboard settings should be Do Nothing; the shortcut row says so while it is not) works everywhere, so it needs ⌘, ⌃ or ⌥ (or to be Fn or a function key). The tools are ⌥⇧C to comment, ⌥⇧S for a
   screenshot and ⌥⇧R to record a clip, and `ShortcutCenter` holds them only while a session is open
@@ -136,6 +136,37 @@ Attachments:
 - The footer lists every file with its path, for terminal agents that read files rather than pasted images. The
   HTML flavor is the same text, markers in bold, with no images: the files paste in on their own, and a `file://`
   image in a web editor shows broken.
+
+## Voice commands
+
+A session can end without a key: say Koe's name and what to do as your last words, then pause.
+
+- **The phrases.** "Koe, paste" finishes, copies and presses ⌘V in the app in front, even with "Paste for you" off
+  (it still needs Accessibility; without it, it only copies). "Koe, copy" finishes and copies only. "Koe, discard"
+  throws the recording away, as the pill's discard does. The pill says what happened as it would for the button
+  ("Pasted for you", "Copied to clipboard", "Recording thrown away"). Each has a switch in the Voice commands card
+  (`VoiceCommandsGroup`), all on by default; one switched off is ordinary speech. The phrases are fixed: nothing in
+  Koe is typed, so there is no field to change them.
+- **Matching** (`VoiceCommand`, `KoeCore`). Only the last words count: the verb, by `CustomDictionary`'s sound key,
+  and before it Koe's name as the models spell it (Koe, Koi, Coe, Coy, Kway, Cool, Co, "Co a" and a few more, taken
+  from the spellings in saved sessions). Punctuation and case don't matter. Apple's model is given "Koe" as a
+  contextual string while any command is on.
+- **The pause.** The command acts only once the `LevelTrack` has stayed at the noise floor for 0.8 s
+  (`VoiceCommand.pause`) after it, read from 0.2 s past the verb's end, as models time a word's end before its sound
+  fades. So "tell Koe, paste the link here" mid-sentence, with speech right after it, stays prose. `SessionController`
+  checks on every transcript update and on a 100 ms tick, so silence alone, with no new words, still ends it. It
+  never checks while a tool is open: what you say then is the tool's note.
+- **The cut.** The session saves when the command began (`Session.commandAt`). Every word from there is dropped from
+  the copy, `session.json`, Recent sessions, the refine (`RefinePlan`) and launch recovery, so a later pass never
+  brings the phrase back. The audio keeps it. A command with nothing before it throws the recording away and says
+  "Nothing to copy".
+- **Latency.** Finishing by voice is timed from the moment the command is recognized, like a key press, and keeps
+  the 50 ms cap; the 0.8 s pause before it is what you wait, not part of the cap.
+- **False triggers.** `Koe --bench --commands` replays every saved session a word at a time against its levels (or
+  the newest `count`, or the `audio.caf` files named; one without saved words, like `scripts/corpus.sh`'s clips,
+  streams through the live model as a session does) and prints each command it finds, marked a trigger when its pause
+  followed. On this Mac's 696 sessions (833 minutes) and the 30 corpus clips it found none; the name alone came up 54
+  times, never followed by a verb.
 
 ## The clipboard
 
@@ -262,6 +293,8 @@ that no longer exists is left out; with "Copy files with the text" off, only the
   an accuracy; a `reference.txt` in a session folder holding the right text is scored as the truth. It also times
   the live passes alone and again while a refine runs beside them, and how long each refine took. `--text` prints
   each transcript. Both benches take `--gain off` to hand the models the recording without `InputGain`.
+- **Command benchmark.** `Koe --bench --commands` counts voice commands where nobody meant one (Voice commands →
+  False triggers).
 - **Input gain.** Microphones hand Koe speech around -28 dBFS, so `CaptureStream` runs `InputGain` (`KoeCore`) on a
   copy of each buffer before the transcriber and the waveform see it: it measures 10 ms blocks, moves only on blocks
   10 dB over the room's noise floor, aims speech at -18 dBFS, adds at most 18 dB, eases back to none 0.3 s into a
