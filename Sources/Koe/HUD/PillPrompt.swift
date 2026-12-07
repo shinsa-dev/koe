@@ -13,6 +13,8 @@ struct PromptView: View {
         HStack(spacing: 10) {
             if prompt.stage == .recording {
                 RecordingBadge()
+            } else if !prompt.inSession {
+                ToolBadge(icon: prompt.icon)
             } else {
                 Waveform(level: { sessions.level }, live: !paused, bars: 9)
                     .opacity(paused ? 0.35 : 1)
@@ -71,6 +73,20 @@ struct PromptView: View {
         case .listening: "Click the check when you're done"
         case .recording: "Stop when you have it"
         }
+    }
+}
+
+/// The open tool's glyph in a quiet disc, for a tool with no session listening behind it.
+private struct ToolBadge: View {
+    let icon: Icon
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Tone.neutral.tint)
+            IconView(icon: icon, size: .small, color: Tone.neutral.glyph)
+        }
+        .frame(width: 24, height: 24)
+        .accessibilityHidden(true)
     }
 }
 

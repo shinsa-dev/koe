@@ -38,6 +38,9 @@ struct ToolPrompt: Equatable {
     var canPause = true
     /// The tool's own action, between discard and confirm while it waits: a clip's "pick this frame".
     var extra: Extra?
+    /// Whether a session is open behind the tool. A screenshot taken on its own has none: the pill shows the tool's
+    /// glyph where the waveform would be, and no pause.
+    var inSession = true
 
     struct Extra: Equatable {
         var icon: Icon

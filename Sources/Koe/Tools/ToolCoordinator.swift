@@ -34,6 +34,13 @@ final class ToolCoordinator {
     })
     static let log = Logger(subsystem: "studio.overclock.koe", category: "tools")
 
+    /// Where a screenshot taken outside a session gets a folder of its own, as a session with nothing said.
+    var sessionsRoot = SessionController.defaultRoot
+    /// A screenshot taken outside a session opened its picker, so the pill shows to say what to do.
+    var onShotOpened: (() -> Void)?
+    /// A screenshot taken outside a session is saved in its folder, or nil when it was cancelled or failed.
+    var onShot: ((_ shot: (session: Session, folder: URL)?) -> Void)?
+
     /// Replaces the live screen capture for `--backdrop`, so captures of Koe show a known image, not your screen.
     var backdrop: CGImage?
     /// Stands in for every recorded clip with `--clip-file`, so the review can be tried and captured without
@@ -122,7 +129,7 @@ final class ToolCoordinator {
         }
     }
 
-    private func freeze() async throws -> Freeze {
+    func freeze() async throws -> Freeze {
         if let backdrop { return Freeze.backdrop(backdrop) }
         var freeze = try await ScreenFreezer.freeze()
         freeze.isLive = !freezesScreen()
@@ -135,7 +142,7 @@ final class ToolCoordinator {
         return fresh.screens.first { $0.screen == choice.screen.screen } ?? choice.screen
     }
 
-    private func showOverlay(for picker: RegionPicker) {
+    func showOverlay(for picker: RegionPicker) {
         overlay = picker.freeze.screens.indices.map { index in
             let panel = ToolPanel(frame: picker.freeze.screens[index].screen.frame, level: .screenSaver)
             panel.host(RegionPickerView(picker: picker, index: index))
@@ -148,7 +155,7 @@ final class ToolCoordinator {
         overlay[safe: underMouse]?.present()
     }
 
-    private func closeOverlay() {
+    func closeOverlay() {
         overlay.forEach { $0.close() }
         overlay = []
     }
@@ -158,7 +165,6 @@ final class ToolCoordinator {
             sessions.close(ticket, with: nil)
             return
         }
-        let live = choice.live
         let note = choice.note
         let voice = choice.voice
         let source = choice.source
@@ -166,21 +172,10 @@ final class ToolCoordinator {
         if counted { savingComments += 1 }
         Task {
             defer { if counted { savingComments -= 1 } }
-            let screen = await picture(for: choice, live: live)
-            guard let pixels = ScreenGeometry.pixelRect(
-                      of: choice.region, screenSize: screen.frame.size,
-                      imageSize: CGSize(width: screen.image.width, height: screen.image.height)
-                  ),
-                  let cut = screen.image.cropping(to: pixels),
-                  let url = try? sessions.screenshotURL()
-            else {
+            guard let crop = await cut(choice), let url = try? sessions.screenshotURL() else {
                 sessions.close(ticket, with: nil)
                 return
             }
-            let scale = CGFloat(screen.image.width) / max(1, screen.frame.width)
-            let crop = choice.pin
-                .flatMap { PinMark.location(of: $0, in: choice.region, scale: scale) }
-                .flatMap { PinMark.draw(on: cut, at: $0, radius: 9 * scale, number: choice.number) } ?? cut
             do {
                 try await Task.detached { try PNG.write(crop, to: url) }.value
                 sessions.close(ticket, with: Annotation(time: ticket.time, kind: .screenshot(Asset(url: url)),
@@ -194,6 +189,21 @@ final class ToolCoordinator {
                 sessions.close(ticket, with: nil)
             }
         }
+    }
+
+    /// The picture of a choice, cut from its screen, with the comment's pin drawn on when it has one.
+    func cut(_ choice: RegionChoice) async -> CGImage? {
+        let screen = await picture(for: choice, live: choice.live)
+        guard let pixels = ScreenGeometry.pixelRect(
+                  of: choice.region, screenSize: screen.frame.size,
+                  imageSize: CGSize(width: screen.image.width, height: screen.image.height)
+              ),
+              let cut = screen.image.cropping(to: pixels)
+        else { return nil }
+        let scale = CGFloat(screen.image.width) / max(1, screen.frame.width)
+        return choice.pin
+            .flatMap { PinMark.location(of: $0, in: choice.region, scale: scale) }
+            .flatMap { PinMark.draw(on: cut, at: $0, radius: 9 * scale, number: choice.number) } ?? cut
     }
 
     // MARK: Clip

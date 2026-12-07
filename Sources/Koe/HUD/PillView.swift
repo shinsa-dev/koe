@@ -56,7 +56,7 @@ private enum PillContent: Equatable {
     case notice(PillNotice)
 
     init(phase: RecorderPhase, notice: PillNotice?, prompt: ToolPrompt?, dropTargeted: Bool) {
-        if let prompt, phase.isOpen {
+        if let prompt, phase.isOpen || !prompt.inSession {
             self = .prompt(prompt, paused: phase == .paused)
         } else if dropTargeted {
             self = .notice(PillNotice(kind: .neutral, title: "Drop to attach", detail: "At this moment in what you say",

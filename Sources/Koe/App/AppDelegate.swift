@@ -96,6 +96,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         tools.freezesScreen = { [weak self] in self?.library.settings.freezeScreen ?? true }
         tools.clipFile = Launch.value(after: "--clip-file").map { URL(fileURLWithPath: $0) }
+        tools.sessionsRoot = library.root
+        tools.onShotOpened = { [weak self] in self?.pill.show() }
+        tools.onShot = { [weak self] in self?.shotTaken($0) }
 
         if !Launch.isBackground { joinTheMac() }
         followLaunchFlags()
@@ -124,6 +127,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if Launch.has("--settings") { openSettings() }
         if Launch.has("--start") { toggleSession() }
         if let script = Launch.value(after: "--script") { play(script) }
+        // `--shot x,y,width,height` takes a screenshot of that region with no session, as the shortcut does when
+        // nothing is recording; with `--backdrop` it is cut from that image.
+        if let region = Launch.value(after: "--shot").flatMap(ScriptedStep.region) { tools.standaloneScreenshot(preset: region) }
         // For screenshots: `--download <model>` downloads a model as its Download button does, and `--snapshot <path>`
         // draws the whole settings page into a PNG three seconds in, since the window scrolls and a locked screen
         // captures nothing.
@@ -293,9 +299,32 @@ extension AppDelegate {
         tools.comment()
     }
 
+    /// During a session the screenshot is attached with what you say; outside one it is taken on its own and copied,
+    /// without starting dictation.
     @objc func takeScreenshot() {
         pill.closeAttachments()
-        tools.screenshot()
+        if sessions.phase.isActive {
+            tools.screenshot()
+        } else {
+            tools.standaloneScreenshot()
+        }
+    }
+
+    /// A screenshot taken outside a session is saved and copied, and the pill says so; cancelled, the pill goes.
+    private func shotTaken(_ shot: (session: Session, folder: URL)?) {
+        let notice = shot.map { library.shot($0.session, folder: $0.folder) }
+        if let shot, Launch.has("--print-session") {
+            FileHandle.standardOutput.write(Data((BundleComposer().compose(shot.session).text + "\n").utf8))
+        }
+        // A session started meanwhile owns the pill.
+        guard !sessions.phase.isActive else { return }
+        if let notice { sessions.post(notice) }
+        if sessions.notice != nil {
+            pill.show()
+            lingerThenHide()
+        } else {
+            pill.hide()
+        }
     }
 
     @objc func recordClip() {
@@ -308,24 +337,6 @@ extension AppDelegate {
         pill.closeAttachments()
         tools.quickComment(at: point)
         return true
-    }
-}
-
-enum Launch {
-    static func has(_ flag: String) -> Bool { CommandLine.arguments.contains(flag) }
-
-    /// `--background`: a run for tests (`scripts/sandbox.sh`) that never shows itself or reaches into your Mac: no
-    /// menu bar item, windows, pill, shortcuts, clicks, clipboard, media pausing or updates.
-    static let isBackground = has("--background")
-    /// A background run keeps its settings apart from every other Koe's; `scripts/sandbox.sh --fresh` clears them.
-    static var defaults: UserDefaults {
-        isBackground ? UserDefaults(suiteName: "studio.overclock.koe.sandbox") ?? .standard : .standard
-    }
-
-    static func value(after flag: String) -> String? {
-        guard let index = CommandLine.arguments.firstIndex(of: flag), CommandLine.arguments.indices.contains(index + 1)
-        else { return nil }
-        return CommandLine.arguments[index + 1]
     }
 }
 
