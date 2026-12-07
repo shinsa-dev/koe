@@ -175,12 +175,36 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
     public var startedAt: Date
     public var words: [TimedWord]
     public var annotations: [Annotation]
+    /// When the voice command that ended the session began. Every word from there on is the command, not what you
+    /// said, so the copy, the refine and recovery all leave it out.
+    public var commandAt: AudioTime?
 
-    public init(id: UUID = UUID(), startedAt: Date = Date(), words: [TimedWord] = [], annotations: [Annotation] = []) {
+    public init(id: UUID = UUID(), startedAt: Date = Date(), words: [TimedWord] = [], annotations: [Annotation] = [],
+                commandAt: AudioTime? = nil) {
         self.id = id
         self.startedAt = startedAt
-        self.words = words
         self.annotations = annotations
+        self.commandAt = commandAt
+        self.words = []
+        self.words = beforeCommand(words)
+    }
+
+    /// The words said before the voice command, without the comma that led into it ("do it, Koe, paste").
+    public func beforeCommand(_ words: [TimedWord]) -> [TimedWord] {
+        guard let commandAt else { return words }
+        var kept = words.filter { ($0.start + $0.end) / 2 < commandAt }
+        if var last = kept.last {
+            while let mark = last.text.last, ",;:-–".contains(mark) { last.text.removeLast() }
+            kept[kept.count - 1] = last
+            if last.text.isEmpty { kept.removeLast() }
+        }
+        return kept
+    }
+
+    /// Ends the session at the voice command that began at `time`, taking its words out.
+    public mutating func endWithCommand(at time: AudioTime) {
+        commandAt = time
+        words = beforeCommand(words)
     }
 
     public mutating func add(_ annotation: Annotation) {

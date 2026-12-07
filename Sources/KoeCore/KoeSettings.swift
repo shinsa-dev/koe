@@ -35,6 +35,8 @@ public struct KoeSettings: Sendable, Equatable {
     public var learnedNames = true
     /// Learned names you removed, kept out even when Koe finds them again.
     public var removedNames: [String] = []
+    /// The voice commands that finish a session ("Koe, paste"); one turned off is ordinary speech.
+    public var voiceCommands: Set<VoiceCommand> = Set(VoiceCommand.allCases)
 
     public static let recentChoices = [3, 5, 10]
 
@@ -52,6 +54,7 @@ public struct KoeSettings: Sendable, Equatable {
         public static let dictionaryWords = "dictionaryWords"
         public static let learnedNames = "learnedNames"
         public static let removedNames = "removedNames"
+        public static func voiceCommand(_ command: VoiceCommand) -> String { "voiceCommand.\(command.rawValue)" }
     }
 
     public init() {}
@@ -74,6 +77,14 @@ public struct KoeSettings: Sendable, Equatable {
         if let raw = values[Key.deletedModels] as? [String] { deletedModels = Set(raw.compactMap(ModelID.init(rawValue:))) }
         shortcuts = Shortcuts(values: values)
         readDictionary(values)
+        readVoiceCommands(values)
+    }
+
+    private mutating func readVoiceCommands(_ values: [String: Any]) {
+        for command in VoiceCommand.allCases {
+            guard let isOn = values[Key.voiceCommand(command)] as? Bool else { continue }
+            if isOn { voiceCommands.insert(command) } else { voiceCommands.remove(command) }
+        }
     }
 
     private mutating func readDictionary(_ values: [String: Any]) {
@@ -90,5 +101,6 @@ public struct KoeSettings: Sendable, Equatable {
          Key.learnedNames: learnedNames, Key.removedNames: removedNames]
             .merging(updateChannel.map { [Key.updateChannel: $0.rawValue] } ?? [:]) { current, _ in current }
             .merging(shortcuts.values) { current, _ in current }
+            .merging(VoiceCommand.allCases.map { (Key.voiceCommand($0), voiceCommands.contains($0)) }) { current, _ in current }
     }
 }

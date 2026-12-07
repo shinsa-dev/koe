@@ -12,8 +12,10 @@ public enum RefinePlan {
         return whisper + parakeet + apple
     }
 
-    /// The session with the refined words, or nil when they say the same as what it has.
+    /// The session with the refined words, or nil when they say the same as what it has. A refine reads the whole
+    /// recording, so the voice command that ended it is taken out again.
     public static func refined(_ session: Session, words: [TimedWord]) -> Session? {
+        let words = session.beforeCommand(words)
         guard !words.isEmpty, words.map(\.text) != session.words.map(\.text) else { return nil }
         var session = session
         session.words = words
