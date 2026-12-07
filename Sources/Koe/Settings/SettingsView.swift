@@ -46,7 +46,7 @@ struct SettingsPage: View {
             TranscriptionGroup(library: library, models: models)
             DictionaryGroup(library: library, vocabulary: vocabulary)
             SettingsGroup(title: "While you dictate",
-                          description: "These shortcuts only work during a session.") {
+                          description: "A screenshot works anytime. Comment and clip work during a session.") {
                 ForEach(ShortcutAction.allCases.filter { $0 != .toggleSession }, id: \.self) { action in
                     ShortcutRow(action: action, library: library)
                 }
