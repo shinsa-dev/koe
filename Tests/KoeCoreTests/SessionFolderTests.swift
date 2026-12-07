@@ -127,6 +127,11 @@ struct ScriptedStepTests {
         #expect(throws: ScriptedStep.ParseError.self) { try ScriptedStep.parse(script) }
     }
 
+    @Test func aShotRegionReadsAsXYWidthHeight() {
+        #expect(ScriptedStep.region("120,80,640,360") == CGRect(x: 120, y: 80, width: 640, height: 360))
+        #expect(ScriptedStep.region("1,2,3") == nil && ScriptedStep.region("0,0,0,10") == nil)
+    }
+
     @Test func emptyStepsAreSkipped() throws {
         #expect(try ScriptedStep.parse(" ; ").isEmpty)
     }

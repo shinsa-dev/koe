@@ -64,6 +64,46 @@ struct ClipboardPlanTests {
     }
 }
 
+struct PictureClipboardTests {
+    let png = URL(fileURLWithPath: "/s/attachments/screenshot-1.png")
+
+    func shot(note: String? = nil) -> Annotation {
+        Annotation(time: 0, kind: .screenshot(Asset(url: png)), note: note, source: CaptureSource(app: "Safari"))
+    }
+
+    @Test func aScreenshotWithNothingSaidIsThePictureAlone() {
+        let session = Session(annotations: [shot()])
+        #expect(ClipboardPlan.picture(of: session) == png)
+        #expect(ClipboardPlan.items(for: session, copyFiles: false) { _ in true } == [.image(png)])
+    }
+
+    @Test func aMissingPictureCopiesNothing() {
+        #expect(ClipboardPlan.items(for: Session(annotations: [shot()]), copyFiles: true) { _ in false }.isEmpty)
+    }
+
+    @Test func wordsANoteOrASecondAttachmentMakeItABundle() {
+        var spoken = Session(annotations: [shot()])
+        spoken.appendTranscript("Look here.", start: 0, end: 1)
+        let noted = Session(annotations: [shot(note: "Too tight")])
+        let two = Session(annotations: [shot(), shot()])
+        let clip = Session(annotations: [Annotation(time: 0, kind: .clip(Asset(url: URL(fileURLWithPath: "/s/c.mov"))))])
+        for session in [spoken, noted, two, clip] {
+            #expect(ClipboardPlan.picture(of: session) == nil)
+            let items = ClipboardPlan.items(for: session, copyFiles: true) { _ in true }
+            #expect(items.first.map { if case .text = $0 { true } else { false } } == true)
+        }
+    }
+
+    @Test func thePillSaysTheScreenshotWasCopied() {
+        #expect(ClipboardPlan.summary(for: [.image(png)], pasted: false)
+            == ("Screenshot copied", "Press ⌘V to paste it anywhere"))
+    }
+
+    @Test func aPictureNeverSplitsIntoAFollowingPaste() {
+        #expect(PastePlan.split([.image(png)]) == nil)
+    }
+}
+
 struct PastePlanTests {
     let text = ClipboardItem.text(plain: "Look [1].", html: "<p>Look [1].</p>")
     let shot = URL(fileURLWithPath: "/s/screenshot-1.png")
@@ -193,6 +233,14 @@ struct HistoryEntryTests {
     @Test func withoutWordsTheTitleCountsAttachments() {
         #expect(entry("", annotations: 1).title() == "1 attachment")
         #expect(entry("", annotations: 3).title() == "3 attachments")
+    }
+
+    @Test func aScreenshotOnItsOwnIsNamedAfterItsApp() {
+        let png = Asset(url: URL(fileURLWithPath: "/s/screenshot-1.png"))
+        let named = Session(annotations: [Annotation(time: 0, kind: .screenshot(png), source: CaptureSource(app: "Figma"))])
+        let unnamed = Session(annotations: [Annotation(time: 0, kind: .screenshot(png))])
+        #expect(HistoryEntry(session: named, folder: URL(fileURLWithPath: "/s")).title() == "Screenshot of Figma")
+        #expect(HistoryEntry(session: unnamed, folder: URL(fileURLWithPath: "/s")).title() == "Screenshot")
     }
 
     @Test func detailSaysTodayYesterdayOrTheDate() {

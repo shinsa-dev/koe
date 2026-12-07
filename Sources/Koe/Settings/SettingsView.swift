@@ -47,7 +47,7 @@ struct SettingsPage: View {
             DictionaryGroup(library: library, vocabulary: vocabulary)
             SettingsGroup(title: "While you dictate",
                           description: "These shortcuts only work during a session.") {
-                ForEach(ShortcutAction.allCases.filter(\.isSessionOnly), id: \.self) { action in
+                ForEach(ShortcutAction.allCases.filter { $0 != .toggleSession }, id: \.self) { action in
                     ShortcutRow(action: action, library: library)
                 }
                 SettingRow(title: "Freeze the screen while you pick",

@@ -1,12 +1,13 @@
 import Foundation
 
-/// What a shortcut does. Starting and finishing dictation works everywhere; the tools' shortcuts are held only
-/// while a session runs. Every one carries ⌘, ⌃ or ⌥, so you can type and use your apps while you dictate.
+/// What a shortcut does. Starting and finishing dictation and taking a screenshot work everywhere; the comment and
+/// clip shortcuts are held only while a session runs. Every one carries ⌘, ⌃ or ⌥, so you can type and use your apps while you dictate.
 public enum ShortcutAction: String, CaseIterable, Sendable {
     case toggleSession, comment, screenshot, clip
 
-    /// Whether its shortcut is only held while you dictate.
-    public var isSessionOnly: Bool { self != .toggleSession }
+    /// Whether its shortcut is only held while you dictate. A screenshot needs no session: taken outside one, it is
+    /// copied on its own.
+    public var isSessionOnly: Bool { self == .comment || self == .clip }
 
     public var title: String {
         switch self {

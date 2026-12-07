@@ -100,6 +100,9 @@ public struct ScriptedStep: Sendable, Equatable {
         return (text, nil)
     }
 
+    /// A region as `--script` and `--shot` write it, "x,y,width,height" in the screen's own space.
+    public static func region(_ text: String) -> CGRect? { rect(text) }
+
     private static func rect(_ text: String) -> CGRect? {
         let numbers = text.split(separator: ",").compactMap { Double($0) }
         guard numbers.count == 4, numbers[2] > 0, numbers[3] > 0 else { return nil }
