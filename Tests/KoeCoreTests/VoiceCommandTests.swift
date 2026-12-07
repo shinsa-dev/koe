@@ -77,4 +77,22 @@ struct VoiceCommandTests {
         #expect(KoeSettings(values: settings.values).voiceCommands == [.paste, .copy])
         #expect(KoeSettings(values: ["voiceCommand.paste": "yes"]).voiceCommands == Set(VoiceCommand.allCases))
     }
+
+    @Test func aScanFindsEachCommandAsItArrivesAndWhetherItsPauseFollowed() {
+        let said = words("Koe paste the link then Koe copy")
+        // Speech runs on to the second command, then stays quiet.
+        let quietAfter = levels(speech: said.last!.end, total: said.last!.end + 2)
+        let hits = VoiceCommand.scan(said, levels: quietAfter)
+        #expect(hits.map(\.wordIndex) == [1, 6])
+        #expect(hits.map(\.match.command) == [.paste, .copy])
+        #expect(hits.map(\.acted) == [false, true])
+        #expect(VoiceCommand.scan(said, levels: quietAfter, enabled: [.paste]).map(\.acted) == [false])
+        #expect(VoiceCommand.scan(words("nothing to see here"), levels: quietAfter).isEmpty)
+    }
+
+    @Test func knowsTheNameOnItsOwnButNotOtherWords() {
+        #expect(VoiceCommand.isName("Koi,"))
+        #expect(VoiceCommand.isName("Kway"))
+        #expect(!VoiceCommand.isName("paste"))
+    }
 }

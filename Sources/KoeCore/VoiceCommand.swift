@@ -52,6 +52,23 @@ public enum VoiceCommand: String, CaseIterable, Codable, Sendable {
         return nil
     }
 
+    /// Every place in a finished transcript where a session would have stopped for a command, or would have but for
+    /// the pause: what `--bench --commands` counts, read as each word arrived. A match at the very end is one too.
+    public static func scan(_ words: [TimedWord], levels: LevelTrack,
+                            enabled: Set<VoiceCommand> = Set(allCases)) -> [VoiceCommandHit] {
+        words.indices.compactMap { index in
+            let said = Array(words[...index])
+            guard let match = trailing(said, enabled: enabled) else { return nil }
+            return VoiceCommandHit(match: match, wordIndex: index,
+                                   acted: heard(said, levels: levels, enabled: enabled) != nil)
+        }
+    }
+
+    /// Whether a word is one of the ways a model spells Koe's name on its own.
+    public static func isName(_ word: String) -> Bool {
+        names.contains([letters(word)])
+    }
+
     private var verbKey: String { CustomDictionary.soundKey(rawValue) }
 
     /// How speech models spell "Koe", longest first: Coe, Koi, Kway, Cool, and "Co a" in two words.
@@ -73,5 +90,19 @@ public struct VoiceCommandMatch: Sendable, Equatable {
         self.command = command
         self.start = start
         self.end = end
+    }
+}
+
+/// A command `VoiceCommand.scan` found in a transcript: where, at which word, and whether its pause followed, so a
+/// session would have acted on it.
+public struct VoiceCommandHit: Sendable, Equatable {
+    public var match: VoiceCommandMatch
+    public var wordIndex: Int
+    public var acted: Bool
+
+    public init(match: VoiceCommandMatch, wordIndex: Int, acted: Bool) {
+        self.match = match
+        self.wordIndex = wordIndex
+        self.acted = acted
     }
 }
