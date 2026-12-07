@@ -167,10 +167,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Saves and copies the session, then shows what was copied in the pill for a moment.
-    private func sessionEnded(_ session: Session, folder: URL) {
+    private func sessionEnded(_ session: Session, folder: URL, command: VoiceCommand?) {
         copiesInFlight += 1
         Task {
-            let message = await library.finished(session, folder: folder)
+            let message = await library.finished(session, folder: folder, paste: command == .paste)
             copiesInFlight -= 1
             if Launch.has("--print-session") {
                 FileHandle.standardOutput.write(Data((BundleComposer().compose(session).text + "\n").utf8))
@@ -186,7 +186,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func wireSessions() {
         sessions.onPhaseChange = { [weak self] phase in self?.phaseChanged(phase) }
-        sessions.onFinish = { [weak self] in if let self { sessionEnded(vocabulary.dictionary.apply(to: $0), folder: $1) } }
+        sessions.onFinish = { [weak self] in
+            if let self { sessionEnded(vocabulary.dictionary.apply(to: $0), folder: $1, command: $2) }
+        }
+        sessions.voiceCommands = { [weak self] in self?.library.settings.voiceCommands ?? [] }
+        sessions.onVoiceCommand = { command in
+            // Finishing by voice is timed from the moment the command is recognized, as a shortcut would be.
+            if command != .discard { LatencyLog.shared.mark(.finishPressed) }
+            if Launch.has("--print-session") {
+                FileHandle.standardOutput.write(Data("Voice command: \(command.rawValue)\n".utf8))
+            }
+        }
         sessions.onRefine = { [weak self] in self?.refiner.settled($0, folder: $1) }
         sessions.onCancel = { [weak self] in
             self?.tools.sessionCancelled()

@@ -52,15 +52,16 @@ final class SessionLibrary {
         archive.recent(limit: settings.recentCount)
     }
 
-    /// Saves and copies a session that just ended, and returns what the pill should say.
-    func finished(_ session: Session, folder: URL) async -> PillNotice {
+    /// Saves and copies a session that just ended, and returns what the pill should say. `paste` presses ⌘V even
+    /// with "Paste for you" off, as when you said "Koe, paste".
+    func finished(_ session: Session, folder: URL, paste: Bool = false) async -> PillNotice {
         LatencyLog.shared.mark(.delivered)
         save(session, in: folder)
         let items = copy(session)
         LatencyLog.shared.mark(.copied)
         guard !items.isEmpty else { return PillNotice(kind: .neutral, title: "Nothing to copy") }
         lastCopy = (session.id, Self.text(of: items))
-        let pasted = settings.autoPaste && touchesClipboard ? await BundleWriter.paste() : false
+        let pasted = (settings.autoPaste || paste) && touchesClipboard ? await BundleWriter.paste() : false
         let summary = ClipboardPlan.summary(for: items, pasted: pasted, together: pastesTogether)
         return PillNotice(kind: .success, title: summary.title, detail: summary.detail)
     }
@@ -91,7 +92,7 @@ final class SessionLibrary {
             do {
                 let words = try await transcriber.transcribe(file: audio)
                 let levels = try? LevelTrack(samples: SampleBuffer.read(audio), rate: WindowedTranscriber.rate)
-                session.words = dictionary.apply(TranscriptCleanup.apply(words: words, levels: levels))
+                session.words = session.beforeCommand(dictionary.apply(TranscriptCleanup.apply(words: words, levels: levels)))
             } catch {
                 Self.log.error("Could not transcribe a recovered recording: \(error.localizedDescription, privacy: .public)")
             }
