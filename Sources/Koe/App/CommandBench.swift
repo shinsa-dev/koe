@@ -12,7 +12,7 @@ enum CommandBench {
     private struct Totals {
         var recordings = 0
         var words = 0
-        var names = 0
+        var names: [String: Int] = [:]
         var phrases = 0
         var triggers = 0
         var audio: Double = 0
@@ -50,7 +50,9 @@ enum CommandBench {
                 }
                 totals.recordings += 1
                 totals.words += words.count
-                totals.names += words.count { VoiceCommand.isName($0.text) }
+                for word in words where VoiceCommand.isName(word.text) {
+                    totals.names[word.text.lowercased().filter(\.isLetter), default: 0] += 1
+                }
                 totals.phrases += found.count
                 totals.triggers += found.count(where: \.hit.acted)
                 totals.audio += Double(samples.count) / WindowedTranscriber.rate
@@ -63,7 +65,9 @@ enum CommandBench {
             }
         }
         print("\n\(totals.recordings) recordings, \(totals.words) words, \(String(format: "%.1f min", totals.audio / 60)) of audio")
-        print("Koe's name heard on its own: \(totals.names) times")
+        let spellings = totals.names.sorted { ($1.value, $0.key) < ($0.value, $1.key) }
+        print("Koe's name heard on its own: \(totals.names.values.reduce(0, +)) times"
+            + (spellings.isEmpty ? "" : " (" + spellings.map { "\($0.key) \($0.value)" }.joined(separator: ", ") + ")"))
         print("A command as the last words so far: \(totals.phrases) times")
         print("Triggers, a command followed by its pause: \(totals.triggers)")
         return 0

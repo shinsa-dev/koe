@@ -148,12 +148,15 @@ A session can end without a key: say Koe's name and what to do as your last word
   (`VoiceCommandsGroup`), all on by default; one switched off is ordinary speech. The phrases are fixed: nothing in
   Koe is typed, so there is no field to change them.
 - **Matching** (`VoiceCommand`, `KoeCore`). Only the last words count: the verb, by `CustomDictionary`'s sound key,
-  and before it Koe's name as the models spell it (Koe, Koi, Coe, Coy, Kway, Cool, Co, "Co a" and a few more, taken
-  from the spellings in saved sessions). Punctuation and case don't matter. Apple's model is given "Koe" as a
-  contextual string while any command is on.
+  and before it Koe's name as a model may spell it (`VoiceCommand.names`). No saved session on this Mac has the
+  name said aloud, so the list comes from elsewhere: Koi, Coe and Kway from the request, Co and "Co a" from what Fluid
+  Speech Pro wrote when `say` spoke the commands, and a few near spellings (Kwe, Kowe, Kohe, Ko, Kou). It holds no
+  everyday word: an earlier list with Cool, Coy and Quay heard the name 54 times in saved sessions, 53 of them
+  "cool", so "that's cool, copy" would have ended a session. Punctuation and case don't matter. Apple's model is
+  given "Koe" as a contextual string while any command is on.
 - **The pause.** The command acts only once the `LevelTrack` has stayed at the noise floor for 0.8 s
-  (`VoiceCommand.pause`) after it, read from 0.2 s past the verb's end, as models time a word's end before its sound
-  fades. So "tell Koe, paste the link here" mid-sentence, with speech right after it, stays prose. `SessionController`
+  (`VoiceCommand.pause`), counted from 0.2 s past the verb's end (`VoiceCommand.tail`), as models time a word's end
+  before its sound fades. So it acts 1 s after the verb's timed end. So "tell Koe, paste the link here" mid-sentence, with speech right after it, stays prose. `SessionController`
   checks on every transcript update and on a 100 ms tick, so silence alone, with no new words, still ends it. It
   never checks while a tool is open: what you say then is the tool's note.
 - **The cut.** The session saves when the command began (`Session.commandAt`). Every word from there is dropped from
@@ -161,12 +164,14 @@ A session can end without a key: say Koe's name and what to do as your last word
   brings the phrase back. The audio keeps it. A command with nothing before it throws the recording away and says
   "Nothing to copy".
 - **Latency.** Finishing by voice is timed from the moment the command is recognized, like a key press, and keeps
-  the 50 ms cap; the 0.8 s pause before it is what you wait, not part of the cap.
+  the 50 ms cap; the 1 s of quiet before it is what you wait, not part of the cap.
 - **False triggers.** `Koe --bench --commands` replays every saved session a word at a time against its levels (or
   the newest `count`, or the `audio.caf` files named; one without saved words, like `scripts/corpus.sh`'s clips,
   streams through the live model as a session does) and prints each command it finds, marked a trigger when its pause
-  followed. On this Mac's 696 sessions (833 minutes) and the 30 corpus clips it found none; the name alone came up 54
-  times, never followed by a verb.
+  followed, and counts each spelling of the name it heard. On this Mac's 696 sessions (833 minutes) and the 30
+  corpus clips it found none; the name alone came up once ("Koi"), not followed by a verb. The three commands spoken
+  with `say` all trigger, and "tell Koe, paste the link here and then keep going" stays prose (heard as "Telco
+  pays the link").
 
 ## The clipboard
 

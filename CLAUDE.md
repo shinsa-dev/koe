@@ -83,7 +83,7 @@ behaviour it describes. `docs/development.md` covers building, signing, updates 
   bar) and back when it closes. Keep that when adding windows.
 - Voice commands (`VoiceCommand`) only act as the last words, after a pause, and never while a tool is open; the
   words from `Session.commandAt` on are cut from every copy, refine and recovery. Add a heard spelling of the name
-  to `VoiceCommand.names` with a test, never loosen the pause.
+  to `VoiceCommand.names` with a test, never an everyday word ("cool"), and never loosen the pause.
 - Copy: sentence case (buttons and titles too), full sentences, no em dashes, American spelling.
 - A speech model plugs in behind `Transcriber`: add it to `TranscriptionModel.catalog` (KoeCore), download it in
   `ModelStore.fetch`, and give `WindowedTranscriber` a decoder that returns timed tokens, unless it streams on its own

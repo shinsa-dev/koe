@@ -17,7 +17,7 @@ struct VoiceCommandTests {
         return LevelTrack(peaks: (0..<steps).map { Double($0) * LevelTrack.step < speech ? 0.8 : 0.05 })
     }
 
-    @Test(arguments: ["Koe, paste.", "Koi paste", "Coe, paste!", "Kway paste", "cool, paste.", "Co a paste"])
+    @Test(arguments: ["Koe, paste.", "Koi paste", "Coe, paste!", "Kway paste", "Co. paste.", "Co a paste"])
     func hearsTheNameHoweverTheModelSpellsIt(_ ending: String) {
         let said = words("fix the header " + ending)
         let match = VoiceCommand.trailing(said)
@@ -40,6 +40,17 @@ struct VoiceCommandTests {
         #expect(VoiceCommand.trailing([]) == nil)
     }
 
+    @Test(arguments: ["that's cool, copy.", "looks cool paste", "don't be coy, paste", "meet at the quay, discard"])
+    func everydayWordsBeforeAVerbStayProse(_ said: String) {
+        #expect(VoiceCommand.trailing(words(said)) == nil)
+        #expect(!VoiceCommand.isName(said.split(separator: " ").dropLast().last.map(String.init) ?? ""))
+    }
+
+    @Test func theNameListHoldsNoEverydayWord() {
+        let everyday: Set = ["cool", "coy", "quay", "cow", "go", "call", "coal", "a", "okay"]
+        #expect(VoiceCommand.names.allSatisfy { $0.count > 1 || !everyday.contains($0[0]) })
+    }
+
     @Test func aCommandTurnedOffIsOrdinarySpeech() {
         #expect(VoiceCommand.trailing(words("Koe, discard"), enabled: [.paste, .copy]) == nil)
         #expect(VoiceCommand.trailing(words("Koe, paste"), enabled: [.paste])?.command == .paste)
@@ -48,8 +59,22 @@ struct VoiceCommandTests {
     @Test func actsOnlyOnceTheQuietAfterItIsLongEnough() {
         let said = words("fix it Koe paste")
         let end = said.last!.end
-        #expect(VoiceCommand.heard(said, levels: levels(speech: end, total: end + 0.4)) == nil)
-        #expect(VoiceCommand.heard(said, levels: levels(speech: end, total: end + VoiceCommand.pause))?.command == .paste)
+        let acts = end + VoiceCommand.tail + VoiceCommand.pause
+        #expect(VoiceCommand.heard(said, levels: levels(speech: end, total: end + VoiceCommand.pause)) == nil)
+        #expect(VoiceCommand.heard(said, levels: levels(speech: end, total: acts - 0.1)) == nil)
+        #expect(VoiceCommand.heard(said, levels: levels(speech: end, total: acts))?.command == .paste)
+    }
+
+    @Test func theWholePauseMustBeQuietNotJustItsStart() {
+        let said = words("fix it Koe paste")
+        let end = said.last!.end
+        // Quiet for 0.6 s after the tail, then you speak again: still short of the 0.8 s pause.
+        let speaksAgain = end + VoiceCommand.tail + 0.6
+        let peaks = (0..<Int(((end + 2) / LevelTrack.step).rounded())).map { index -> Float in
+            let time = Double(index) * LevelTrack.step
+            return time < end || (time >= speaksAgain && time < speaksAgain + 0.3) ? 0.8 : 0.05
+        }
+        #expect(VoiceCommand.heard(said, levels: LevelTrack(peaks: peaks)) == nil)
     }
 
     @Test func soundRightAfterTheCommandKeepsItProse() {
@@ -94,5 +119,7 @@ struct VoiceCommandTests {
         #expect(VoiceCommand.isName("Koi,"))
         #expect(VoiceCommand.isName("Kway"))
         #expect(!VoiceCommand.isName("paste"))
+        #expect(!VoiceCommand.isName("cool,"))
+        #expect(!VoiceCommand.isName("Coy"))
     }
 }

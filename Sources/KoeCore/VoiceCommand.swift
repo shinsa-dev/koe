@@ -18,10 +18,11 @@ public enum VoiceCommand: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    /// How quiet the end must stay after the command: long enough that the phrase mid-sentence, with more words
+    /// How long the end must stay quiet after the command: long enough that the phrase mid-sentence, with more words
     /// right after it, stays prose.
     public static let pause: AudioTime = 0.8
-    /// Models time a word's end a little before its sound fades, so the quiet is read from this far past it.
+    /// Models time a word's end a little before its sound fades, so the quiet is counted from this far past it, and a
+    /// command acts `tail + pause` after its last word ends.
     public static let tail: AudioTime = 0.2
 
     /// The command the transcript ends with, said and followed by `pause` of quiet in `levels`. Nil while you are
@@ -29,8 +30,8 @@ public enum VoiceCommand: String, CaseIterable, Codable, Sendable {
     public static func heard(_ words: [TimedWord], levels: LevelTrack,
                              enabled: Set<VoiceCommand> = Set(allCases)) -> VoiceCommandMatch? {
         guard let match = trailing(words, enabled: enabled),
-              levels.duration >= match.end + pause,
-              let peak = levels.peak(from: match.end + tail, to: match.end + pause - LevelTrack.step / 2)
+              levels.duration >= match.end + tail + pause,
+              let peak = levels.peak(from: match.end + tail, to: match.end + tail + pause - LevelTrack.step / 2)
         else { return nil }
         return peak <= levels.noiseFloor + TranscriptCleanup.silenceMargin ? match : nil
     }
@@ -71,9 +72,10 @@ public enum VoiceCommand: String, CaseIterable, Codable, Sendable {
 
     private var verbKey: String { CustomDictionary.soundKey(rawValue) }
 
-    /// How speech models spell "Koe", longest first: Coe, Koi, Kway, Cool, and "Co a" in two words.
-    static let names: [[String]] = [["co", "a"], ["ko", "a"]]
-        + ["koe", "koi", "coe", "coy", "kway", "kwe", "kowe", "kohe", "ko", "co", "cool", "kou", "quay"].map { [$0] }
+    /// How speech models spell "Koe", longest first: Coe, Koi, Kway, and "Co a" in two words. Never an everyday word
+    /// such as "cool", "coy" or "quay": "that's cool, copy" must stay prose.
+    public static let names: [[String]] = [["co", "a"], ["ko", "a"]]
+        + ["koe", "koi", "coe", "kway", "kwe", "kowe", "kohe", "ko", "co", "kou"].map { [$0] }
 
     private static func letters(_ text: String) -> String {
         text.lowercased().filter { $0.isLetter }
