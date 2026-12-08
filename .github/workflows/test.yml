@@ -11,10 +11,11 @@ on:
   schedule:
     - cron: '17 4 * * *'
 
-# A scheduled run never cancels a push run on main, which Release waits on.
+# The daily run has a group of its own: GitHub keeps one pending run per group, so in main's it could replace a
+# queued push run, which Release waits on.
 concurrency:
-  group: test-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+  group: test-${{ github.ref }}${{ github.event_name == 'schedule' && '-daily' || '' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

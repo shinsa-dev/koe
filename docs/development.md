@@ -92,8 +92,8 @@ Test also runs on `main` once a day, to keep its build trees from expiring (see 
   `scripts/ci_source_times.py` gives each tracked file a time made from its content (its git blob id): an unchanged
   file gets the time `main`'s build saw and is skipped, and a changed one gets another time and compiles again, with
   what depends on it. GitHub deletes a cache nobody has read for 7 days, so a quiet week on `main` used to leave every
-  pull request to build from scratch; the daily run (`schedule` in `test.yml`) reads `main`'s trees, which keeps them,
-  and never cancels a push run, which Release waits on. Release only starts from a push, so a daily run never releases.
+  pull request to build from scratch; the daily run (`schedule` in `test.yml`) reads `main`'s trees, which keeps them.
+  It runs in a concurrency group of its own, so it never cancels or replaces a push run, which Release waits on. Release only starts from a push, so a daily run never releases.
   A run that still starts cold, such as a pull request's first run before `main` has saved a tree, stays within its cold budget.
 - **`core`.** With `KOE_CORE_ONLY` set, `Package.swift` declares only `KoeCore` and `KoeCoreTests`, with no packages
   to fetch or build. CI runs it without `--disable-automatic-resolution`, since with that flag SwiftPM fetches every
