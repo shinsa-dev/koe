@@ -2,53 +2,6 @@ import Foundation
 import KoeCore
 import os
 
-/// One recording: its audio source, the transcript as it settles, the tools still open on it and its folder.
-/// It outlives the session in the pill: once copied it keeps transcribing until the last words settle.
-@MainActor
-private final class Take {
-    var session = Session()
-    var transcript = LiveTranscript()
-    var ledger = AnnotationLedger()
-    var folder: SessionFolder
-    let source: any AudioSource
-    var transcription: Task<Void, Never>?
-    var transcriptDone = false
-    var failure: (any Error)?
-    var delivered: Session?
-    var cancelled = false
-    /// Finished before the model heard anything: copied as soon as the transcript settles.
-    var awaitingWords = false
-    /// The model never settled within `settleLimit`, so silence in the transcript proves nothing.
-    var gaveUp = false
-    /// When finishing began (system uptime), and whether the wait for the last words has begun and is over.
-    var stoppedAt: TimeInterval?
-    var finalWaitStarted = false, finalWaitOver = false
-
-    init(source: any AudioSource, root: URL) {
-        self.source = source
-        folder = SessionFolder(url: root.appending(
-            path: SessionFolder.name(startedAt: session.startedAt, id: session.id), directoryHint: .isDirectory
-        ))
-    }
-
-    var audioURL: URL { folder.url.appending(path: SessionArchive.audioName) }
-
-    /// The session as it stands: every word heard so far, the model's latest guess included. When the model failed
-    /// and heard nothing, the recording itself is attached so nothing you said is lost.
-    func snapshot() -> Session {
-        var session = session
-        session.words = TranscriptCleanup.apply(words: transcript.words, pending: transcript.pending, levels: source.levels)
-        session.annotations = ledger.annotations
-        if failure != nil, session.words.isEmpty {
-            session.annotations.append(Annotation(
-                time: 0, kind: .file(Asset(url: audioURL, kind: .file)),
-                note: "Koe couldn't transcribe this, so the recording is attached."
-            ))
-        }
-        return session
-    }
-}
-
 /// Runs one dictation session at a time. Recording starts the moment you ask: the microphone opens at once and the
 /// model catches up on what it missed. Finishing waits for the last words within the 50 ms budget, copies what has been
 /// heard, and refines the copy if they settle later.
@@ -71,12 +24,16 @@ final class SessionController {
 
     @ObservationIgnored private static let log = Logger(subsystem: "studio.overclock.koe", category: "session")
     @ObservationIgnored var onPhaseChange: ((RecorderPhase) -> Void)?
-    /// A session copied at once, with the folder its files are in.
     /// The session ended before the model had any words; they are copied once they arrive.
     @ObservationIgnored var onCopyPending: (() -> Void)?
     /// A notice that came after the session ended, such as nothing heard once the model settled.
     @ObservationIgnored var onLateNotice: (() -> Void)?
-    @ObservationIgnored var onFinish: ((Session, URL) -> Void)?
+    /// A session that ended, with the folder its files are in and the voice command that ended it, if one did.
+    @ObservationIgnored var onFinish: ((Session, URL, VoiceCommand?) -> Void)?
+    /// The voice commands that end a session; one left out is ordinary speech.
+    @ObservationIgnored var voiceCommands: () -> Set<VoiceCommand> = { [] }
+    /// A voice command was heard and is about to act.
+    @ObservationIgnored var onVoiceCommand: ((VoiceCommand) -> Void)?
     /// The same session once its last words settled, when they differ from what was copied.
     @ObservationIgnored var onRefine: ((Session, URL) -> Void)?
     /// A session you discarded, so its open tools close.
@@ -119,13 +76,14 @@ final class SessionController {
         }
     }
 
-    func start() {
+    /// Starts a session, from `source` when given (a voice start's, holding what you said after the phrase).
+    func start(from source: (any AudioSource)? = nil) {
         guard !phase.isActive else { return }
         dismissal?.cancel()
         // A new session goes straight to its waveform, whatever the last one left in the pill.
         noticeDismissal?.cancel()
         notice = nil
-        let take = Take(source: makeSource(), root: archive.root)
+        let take = Take(source: source ?? makeSource(), root: archive.root)
         do {
             try FileManager.default.createDirectory(at: take.folder.url, withIntermediateDirectories: true)
             try take.source.start(recordingTo: take.audioURL)
@@ -138,12 +96,16 @@ final class SessionController {
         attachments = []
         phase = .recording
         saveDraft(take)
+        listenForCommands(take)
         let events = transcriber.transcribe(take.source)
         take.transcription = Task { [weak self] in
             var failure: (any Error)?
             do {
                 for try await event in events {
-                    if case .update(let update) = event { take.transcript.apply(update) }
+                    if case .update(let update) = event {
+                        take.transcript.apply(update)
+                        self?.checkForCommand(take)
+                    }
                 }
             } catch {
                 failure = error
@@ -170,6 +132,7 @@ final class SessionController {
         guard phase.isOpen, let take else { return }
         phase = .finishing
         take.stoppedAt = ProcessInfo.processInfo.systemUptime
+        take.listening?.cancel()
         take.source.stop()
         deliverIfReady()
     }
@@ -178,6 +141,7 @@ final class SessionController {
     func cancel() {
         guard phase.isActive, let take else { return }
         take.cancelled = true
+        take.listening?.cancel()
         take.source.stop()
         take.transcription?.cancel()
         try? FileManager.default.removeItem(at: take.folder.url)
@@ -190,12 +154,12 @@ final class SessionController {
         phase = .idle
     }
 
-    /// Stamps the moment a tool starts with the session's audio time. Nil when no session is open.
     /// What you said inside `span`, as far as the model has heard it.
     func spoken(in span: VoiceSpan) -> String {
         take?.transcript.text(in: span) ?? ""
     }
 
+    /// Stamps the moment a tool starts with the session's audio time. Nil when no session is open.
     func openTicket() -> AnnotationLedger.Ticket? {
         guard phase.isOpen, let take else { return nil }
         return take.ledger.open(at: currentTime)
@@ -228,31 +192,6 @@ final class SessionController {
         attachments = take.ledger.annotations
         saveDraft(take)
         deliverIfReady()
-    }
-
-    func clipURL() throws -> URL {
-        try reserveFile { $0.nextClip() }
-    }
-
-    func frameURL(_ index: Int, of clip: URL) throws -> URL {
-        try reserveFile { $0.frame(index, of: clip) }
-    }
-
-    /// Where the session's next screenshot goes; the folder exists once this returns.
-    func screenshotURL() throws -> URL {
-        try reserveFile { $0.nextScreenshot() }
-    }
-
-    /// Where a dropped file is copied to, keeping its name.
-    func fileURL(named name: String) throws -> URL {
-        try reserveFile { $0.reserve(name) }
-    }
-
-    private func reserveFile(_ pick: (inout SessionFolder) -> URL) throws -> URL {
-        guard let take else { throw CocoaError(.fileNoSuchFile) }
-        let url = pick(&take.folder)
-        try FileManager.default.createDirectory(at: take.folder.attachments, withIntermediateDirectories: true)
-        return url
     }
 
     func post(notice: String) {
@@ -333,6 +272,13 @@ final class SessionController {
         let session = take.snapshot()
         if session.words.isEmpty, session.annotations.isEmpty {
             take.transcription?.cancel()
+            if take.command != nil {
+                try? FileManager.default.removeItem(at: take.folder.url)
+                post(PillNotice(kind: .neutral, title: "Nothing to copy",
+                                detail: "You said the command and nothing before it"))
+                if take.awaitingWords { onLateNotice?() }
+                return
+            }
             switch EmptyEnding.decide(modelSettled: !take.gaveUp, modelFailed: take.failure != nil) {
             case .discard:
                 try? FileManager.default.removeItem(at: take.folder.url)
@@ -345,7 +291,7 @@ final class SessionController {
             if take.awaitingWords { onLateNotice?() }
         } else {
             take.delivered = session
-            onFinish?(session, take.folder.url)
+            onFinish?(session, take.folder.url, take.command)
         }
     }
 
@@ -367,7 +313,61 @@ final class SessionController {
     }
 }
 
+extension SessionController {
+    func clipURL() throws -> URL {
+        try reserveFile { $0.nextClip() }
+    }
+
+    func frameURL(_ index: Int, of clip: URL) throws -> URL {
+        try reserveFile { $0.frame(index, of: clip) }
+    }
+
+    /// Where the session's next screenshot goes; the folder exists once this returns.
+    func screenshotURL() throws -> URL {
+        try reserveFile { $0.nextScreenshot() }
+    }
+
+    /// Where a dropped file is copied to, keeping its name.
+    func fileURL(named name: String) throws -> URL {
+        try reserveFile { $0.reserve(name) }
+    }
+
+    private func reserveFile(_ pick: (inout SessionFolder) -> URL) throws -> URL {
+        guard let take else { throw CocoaError(.fileNoSuchFile) }
+        let url = pick(&take.folder)
+        try FileManager.default.createDirectory(at: take.folder.attachments, withIntermediateDirectories: true)
+        return url
+    }
+}
+
 private extension SessionController {
+    func listenForCommands(_ take: Take) {
+        take.listening = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard let self, take === self.take else { return }
+                checkForCommand(take)
+            }
+        }
+    }
+
+    /// Acts on a voice command said as the last words and followed by a pause. Not while a tool is open, as what you
+    /// say then is the tool's note.
+    func checkForCommand(_ take: Take) {
+        guard phase == .recording, take === self.take, take.ledger.openCount == 0 else { return }
+        let enabled = voiceCommands()
+        let window = VoiceCommand.window
+        let tail = Array((take.transcript.words.suffix(window) + take.transcript.pending.suffix(window)).suffix(window))
+        guard !enabled.isEmpty, let match = VoiceCommand.heard(tail, levels: take.source.levels, enabled: enabled) else { return }
+        take.command = match.command
+        take.session.endWithCommand(at: match.start)
+        onVoiceCommand?(match.command)
+        guard match.command != .discard else { return cancel() }
+        finish()
+        // After the clock starts, so the disk write isn't in the 50 ms; recovery needs `commandAt` if Koe quits now.
+        if take.delivered == nil, FileManager.default.fileExists(atPath: take.folder.url.path) { saveDraft(take) }
+    }
+
     /// Waits once for the last words, for what is left of the budget; then the copy is made and refined later.
     func waitForLastWords(on take: Take) {
         guard !take.finalWaitStarted else { return }

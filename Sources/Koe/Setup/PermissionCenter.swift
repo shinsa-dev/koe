@@ -13,6 +13,8 @@ final class PermissionCenter {
     /// System audio recording: only pausing what plays needs it, so it stays out of the checklist.
     private(set) var systemAudio = PermissionStatus.notDetermined
     @ObservationIgnored var onSystemAudioChange: (() -> Void)?
+    /// Called when any permission's answer changes.
+    @ObservationIgnored var onChecklistChange: (() -> Void)?
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -53,7 +55,10 @@ final class PermissionCenter {
     }
 
     private func apply(_ next: SetupChecklist, audio: PermissionStatus) {
-        if next != checklist { checklist = next }
+        if next != checklist {
+            checklist = next
+            onChecklistChange?()
+        }
         if audio != systemAudio {
             systemAudio = audio
             onSystemAudioChange?()

@@ -114,6 +114,14 @@ final class ActiveTranscriber: Transcriber, @unchecked Sendable {
         return try await model.transcribe(file: file)
     }
 
+    /// What the loaded live model hears in `samples`, for the wake phrase. Nil while Apple's model runs or the live
+    /// one hasn't loaded, as a wake check must never wait on a load.
+    func words(in samples: [Float]) async -> [TimedWord]? {
+        let model = lock.withLock { current.id != .apple && ready.contains(current.id) ? current.model : nil }
+        guard let model else { return nil }
+        return try? await model.words(in: samples)
+    }
+
     private func prewarm(_ model: WindowedTranscriber?, id: ModelID) async {
         guard let model else { return await apple.prewarm() }
         do {

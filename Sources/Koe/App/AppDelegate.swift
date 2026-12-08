@@ -5,7 +5,7 @@ import KoeCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
-    private let permissions = PermissionCenter(defaults: Launch.defaults)
+    let permissions = PermissionCenter(defaults: Launch.defaults)
     private let vocabulary = Vocabulary()
     private(set) lazy var transcriber = ActiveTranscriber(hints: vocabulary.hints)
     private let models = ModelStore()
@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var sessionWasOpen = false
     private var pausesMedia: Bool { library.settings.pauseMedia && audioFile == nil && !Launch.isBackground }
     private var clickToComment: Bool { library.settings.clickToComment && !Launch.isBackground }
-    private lazy var library = SessionLibrary(
+    private(set) lazy var library = SessionLibrary(
         root: SessionController.defaultRoot, defaults: Launch.defaults, touchesClipboard: !Launch.isBackground
     )
     private lazy var updater = Updater(library: library)
@@ -51,6 +51,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     ))
     /// `--audio-file <path>` plays a recording into each session instead of the microphone.
     private let audioFile: URL? = Launch.value(after: "--audio-file").map { URL(fileURLWithPath: $0) }
+    /// Listens for "Hey Koe" between sessions while its switch is on (`followWake`).
+    private(set) lazy var wakeListener = makeWakeListener()
+    var wakeStandby = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Typography.registerFonts()
@@ -70,7 +73,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 ShortcutCenter.shared.apply(settings.shortcuts)
             }
             if let self { nowPlaying.prepare(enabled: pausesMedia) }
+            self?.followWake()
         }
+        watchWakeConditions()
         permissions.onSystemAudioChange = { [weak self] in if let self { nowPlaying.prepare(enabled: pausesMedia) } }
         nowPlaying.prepare(enabled: pausesMedia)
         FnKey.shared.onPress = { [weak self] in
@@ -167,10 +172,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Saves and copies the session, then shows what was copied in the pill for a moment.
-    private func sessionEnded(_ session: Session, folder: URL) {
+    private func sessionEnded(_ session: Session, folder: URL, command: VoiceCommand?) {
         copiesInFlight += 1
         Task {
-            let message = await library.finished(session, folder: folder)
+            let message = await library.finished(session, folder: folder, paste: command == .paste)
             copiesInFlight -= 1
             if Launch.has("--print-session") {
                 FileHandle.standardOutput.write(Data((BundleComposer().compose(session).text + "\n").utf8))
@@ -186,7 +191,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func wireSessions() {
         sessions.onPhaseChange = { [weak self] phase in self?.phaseChanged(phase) }
-        sessions.onFinish = { [weak self] in if let self { sessionEnded(vocabulary.dictionary.apply(to: $0), folder: $1) } }
+        sessions.onFinish = { [weak self] in
+            if let self { sessionEnded(vocabulary.dictionary.apply(to: $0), folder: $1, command: $2) }
+        }
+        sessions.voiceCommands = { [weak self] in self?.library.settings.voiceCommands ?? [] }
+        sessions.onVoiceCommand = { command in
+            // Finishing by voice is timed from the moment the command is recognized, as a shortcut would be.
+            if command != .discard { LatencyLog.shared.mark(.finishPressed) }
+            if Launch.has("--print-session") {
+                FileHandle.standardOutput.write(Data("Voice command: \(command.rawValue)\n".utf8))
+            }
+        }
         sessions.onRefine = { [weak self] in self?.refiner.settled($0, folder: $1) }
         sessions.onCancel = { [weak self] in
             self?.tools.sessionCancelled()
@@ -269,6 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Asked again on each change, so the click is kept from the app under it once Accessibility is allowed.
         clicks.setActive(clickToComment)
         if phase == .finishing { tools.sessionStopping() }
+        followWake()
     }
 
     /// The theme from settings. `-appearance light|dark` at launch pins one too, as it shares the defaults key.
@@ -280,13 +296,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+}
+
+extension AppDelegate {
     @objc func showAbout() {
         NSApp.activate()
         NSApp.orderFrontStandardAboutPanel(nil)
     }
-}
 
-extension AppDelegate {
     // A tool takes the screen, so the list of attachments steps out of its way.
     @objc func addComment() {
         pill.closeAttachments()
@@ -308,24 +325,6 @@ extension AppDelegate {
         pill.closeAttachments()
         tools.quickComment(at: point)
         return true
-    }
-}
-
-enum Launch {
-    static func has(_ flag: String) -> Bool { CommandLine.arguments.contains(flag) }
-
-    /// `--background`: a run for tests (`scripts/sandbox.sh`) that never shows itself or reaches into your Mac: no
-    /// menu bar item, windows, pill, shortcuts, clicks, clipboard, media pausing or updates.
-    static let isBackground = has("--background")
-    /// A background run keeps its settings apart from every other Koe's; `scripts/sandbox.sh --fresh` clears them.
-    static var defaults: UserDefaults {
-        isBackground ? UserDefaults(suiteName: "studio.overclock.koe.sandbox") ?? .standard : .standard
-    }
-
-    static func value(after flag: String) -> String? {
-        guard let index = CommandLine.arguments.firstIndex(of: flag), CommandLine.arguments.indices.contains(index + 1)
-        else { return nil }
-        return CommandLine.arguments[index + 1]
     }
 }
 
@@ -355,7 +354,7 @@ extension AppDelegate {
     /// streams with Parakeet once it has loaded; Apple's model transcribes until then.
     private func startTranscription() {
         models.onChange = { [weak self] _ in self?.followPlan() }
-        transcriber.onRouteChange = { [models] route in models.route = route }
+        transcriber.onRouteChange = { [weak self, models] in models.route = $0; self?.followWake() }
         followPlan()
         models.route = transcriber.currentRoute
         recoverUnfinished()

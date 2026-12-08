@@ -98,3 +98,37 @@ struct JoiningRunTests {
         #expect(words.map(\.text) == ["look", "here"])
     }
 }
+
+struct SessionVoiceCommandTests {
+    private let said = [TimedWord("Fix", start: 0, end: 0.4), TimedWord("it,", start: 0.5, end: 0.9),
+                        TimedWord("Koe,", start: 1.0, end: 1.3), TimedWord("paste.", start: 1.4, end: 1.8)]
+
+    @Test func endingWithACommandTakesItsWordsAndTheLeadingCommaOut() {
+        var session = Session(words: said)
+        session.endWithCommand(at: 1.0)
+        #expect(session.words.map(\.text) == ["Fix", "it"])
+        #expect(session.commandAt == 1.0)
+    }
+
+    @Test func wordsGivenLaterAreCutToo() {
+        let session = Session(words: said, commandAt: 1.0)
+        #expect(session.words.map(\.text) == ["Fix", "it"])
+        #expect(session.beforeCommand(said).count == 2)
+        #expect(Session(words: said).beforeCommand(said) == said)
+    }
+
+    @Test func aCommandAloneLeavesNoWords() {
+        let session = Session(words: Array(said.suffix(2)), commandAt: 1.0)
+        #expect(session.words.isEmpty)
+    }
+
+    @Test func theCutIsSavedWithTheSession() throws {
+        let session = Session(words: said, commandAt: 1.0)
+        let decoded = try JSONDecoder().decode(Session.self, from: JSONEncoder().encode(session))
+        #expect(decoded == session)
+        var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Session(words: said))) as? [String: Any]
+        old?.removeValue(forKey: "commandAt")
+        let legacy = try JSONDecoder().decode(Session.self, from: JSONSerialization.data(withJSONObject: old ?? [:]))
+        #expect(legacy.commandAt == nil)
+    }
+}
