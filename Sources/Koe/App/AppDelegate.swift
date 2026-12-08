@@ -101,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         tools.freezesScreen = { [weak self] in self?.library.settings.freezeScreen ?? true }
         tools.clipFile = Launch.value(after: "--clip-file").map { URL(fileURLWithPath: $0) }
+        wireStandaloneShot()
 
         if !Launch.isBackground { joinTheMac() }
         followLaunchFlags()
@@ -129,6 +130,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if Launch.has("--settings") { openSettings() }
         if Launch.has("--start") { toggleSession() }
         if let script = Launch.value(after: "--script") { play(script) }
+        // `--shot x,y,width,height` takes a screenshot of that region with no session, as the shortcut does when
+        // nothing is recording; with `--backdrop` it is cut from that image.
+        if let region = Launch.value(after: "--shot").flatMap(ScriptedStep.region) { tools.standaloneScreenshot(preset: region) }
         // For screenshots: `--download <model>` downloads a model as its Download button does, and `--snapshot <path>`
         // draws the whole settings page into a PNG three seconds in, since the window scrolls and a locked screen
         // captures nothing.
@@ -235,7 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lingerThenHide()
     }
 
-    private func lingerThenHide() {
+    func lingerThenHide() {
         pill.hide(after: .seconds(2.5)) { [weak self] in
             guard let self else { return false }
             return sessions.phase != .idle || copiesInFlight > 0
@@ -308,11 +312,6 @@ extension AppDelegate {
     @objc func addComment() {
         pill.closeAttachments()
         tools.comment()
-    }
-
-    @objc func takeScreenshot() {
-        pill.closeAttachments()
-        tools.screenshot()
     }
 
     @objc func recordClip() {

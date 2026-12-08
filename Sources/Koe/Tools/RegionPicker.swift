@@ -28,8 +28,12 @@ final class RegionPicker {
     }
 
     /// A screenshot waits for you to attach it; a comment pins the spot you click and listens for what you say
-    /// about it; a clip starts recording the moment you pick it.
-    enum Purpose { case screenshot, comment, clip }
+    /// about it; a clip starts recording the moment you pick it, and so is a screenshot taken outside a session
+    /// (`shot`), as there is nothing to say about it.
+    enum Purpose { case screenshot, comment, clip, shot }
+
+    /// Whether picking is the end of it, with no confirm to wait for.
+    var takesThePick: Bool { purpose == .clip || purpose == .shot }
 
     let freeze: Freeze
     let purpose: Purpose
@@ -39,7 +43,7 @@ final class RegionPicker {
         didSet {
             guard stage != oldValue else { return }
             guard case .noting = stage else { return onChoosing?() ?? () }
-            if purpose == .clip { submit() } else { onPicked?() }
+            if takesThePick { submit() } else { onPicked?() }
         }
     }
     /// Something was picked: the pill turns to attaching it.

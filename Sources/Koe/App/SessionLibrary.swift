@@ -28,7 +28,7 @@ final class SessionLibrary {
         settings = KoeSettings(values: defaults.dictionaryRepresentation())
         // Oldest first, so the newest win when two sessions read the same.
         for entry in archive.recent(limit: 100).reversed() {
-            paster.remember(ClipboardPlan.items(for: BundleComposer().compose(entry.session), copyFiles: true))
+            paster.remember(ClipboardPlan.items(for: entry.session, copyFiles: true))
         }
         if settings.pasteTogether, touchesClipboard { paster.watch() }
         paster.filesAllowed = { [weak self] in self?.settings.copyFiles ?? false }
@@ -63,6 +63,17 @@ final class SessionLibrary {
         lastCopy = (session.id, Self.text(of: items))
         let pasted = (settings.autoPaste || paste) && touchesClipboard ? await BundleWriter.paste() : false
         let summary = ClipboardPlan.summary(for: items, pasted: pasted, together: pastesTogether)
+        return PillNotice(kind: .success, title: summary.title, detail: summary.detail)
+    }
+
+    /// Saves and copies a screenshot taken outside a session. It is only copied, never pasted for you: you took it
+    /// to paste where you choose.
+    func shot(_ session: Session, folder: URL) -> PillNotice {
+        save(session, in: folder)
+        let items = copy(session)
+        guard !items.isEmpty else { return PillNotice(kind: .neutral, title: "Nothing to copy") }
+        lastCopy = nil
+        let summary = ClipboardPlan.summary(for: items, pasted: false)
         return PillNotice(kind: .success, title: summary.title, detail: summary.detail)
     }
 
@@ -123,7 +134,7 @@ final class SessionLibrary {
     /// Copies a session's bundle again, as it was when it ended.
     @discardableResult
     func copy(_ session: Session) -> [ClipboardItem] {
-        let items = ClipboardPlan.items(for: BundleComposer().compose(session), copyFiles: settings.copyFiles)
+        let items = ClipboardPlan.items(for: session, copyFiles: settings.copyFiles)
         guard touchesClipboard else { return items }
         pastesTogether = settings.pasteTogether && paster.arm(items)
         if !pastesTogether { BundleWriter.write(items) }

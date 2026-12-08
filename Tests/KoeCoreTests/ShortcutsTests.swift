@@ -39,13 +39,17 @@ struct ShortcutsTests {
 
     @Test func theToolsAreHeldOnlyWhileYouDictateAndLeaveTypingAlone() throws {
         var shortcuts = Shortcuts()
-        #expect(ShortcutAction.allCases.filter(\.isSessionOnly) == [.comment, .screenshot, .clip])
+        #expect(ShortcutAction.allCases.filter(\.isSessionOnly) == [.comment, .clip])
         #expect([ShortcutAction.comment, .screenshot, .clip].map { shortcuts[$0].displayName } == ["⌥⇧C", "⌥⇧S", "⌥⇧R"])
         for key: UInt32 in [8, 53, 36, 49] {
             #expect(throws: Shortcuts.Refusal.needsModifier) { try shortcuts.set(KeyCombo(keyCode: key, modifiers: 0), for: .comment) }
         }
         try shortcuts.set(KeyCombo(keyCode: 36, modifiers: KeyCombo.command | KeyCombo.option), for: .comment)
         #expect(shortcuts[.comment].displayName == "⌥⌘↩")
+    }
+
+    @Test func aScreenshotWorksWithoutASession() {
+        #expect(!ShortcutAction.screenshot.isSessionOnly && !ShortcutAction.toggleSession.isSessionOnly)
     }
 
     @Test func aCombosAppsUseThemselvesIsRefused() {

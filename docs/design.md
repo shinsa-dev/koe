@@ -25,8 +25,8 @@ is a dark HUD, like the notch: Shinsa's dark canvas over a blur of what is behin
   While you dictate, Voice commands, When you finish and General. No system toolbar; the page fades out under the window's controls. First launch
   opens it. Every shortcut can be changed: click it and press the new keys (`ShortcutRow`). Starting and
   finishing (Fn alone, watched by `FnKey` as Carbon cannot hold it; it needs Accessibility, and its monitors are added again once Accessibility flips, so no relaunch is needed. Koe only listens, so "Press 🌐 key to" in Keyboard settings should be Do Nothing; the shortcut row says so while it is not) works everywhere, so it needs ⌘, ⌃ or ⌥ (or to be Fn or a function key). The tools are ⌥⇧C to comment, ⌥⇧S for a
-  screenshot and ⌥⇧R to record a clip, and `ShortcutCenter` holds them only while a session is open
-  (`setDictating`). Every shortcut carries ⌘, ⌃ or ⌥: you type and use your apps as usual while you dictate, so a
+  screenshot and ⌥⇧R to record a clip. The screenshot works everywhere (see Screenshot on its own); `ShortcutCenter` holds
+  comment and clip only while a session is open (`setDictating`). Every shortcut carries ⌘, ⌃ or ⌥: you type and use your apps as usual while you dictate, so a
   bare key is refused, and so is a ⌘ or ⇧⌘ combo with no ⌥ or ⌃ (`KeyCombo.belongsToApps`): apps use those
   themselves, and ⌘V is how you paste the bundle. No two actions share one (`Shortcuts`); a changed one is saved as
   `shortcut.<action>` = `keyCode:modifiers`. The old shortcuts are unregistered while you press the new one.
@@ -256,6 +256,7 @@ that no longer exists is left out; with "Copy files with the text" off, only the
   anywhere."), or that it heard nothing.
 - The menu lists the latest sessions (3, 5 or 10, in settings) under "Recent sessions", with when and how many
   attachments; clicking one copies its bundle again from `session.json`, with the settings as they are now.
+  A screenshot taken on its own reads "Screenshot of <app>" and copies the picture again.
 
 ## Transcription
 
@@ -425,6 +426,16 @@ you finish while a tool is open never waits for another click (`ToolCoordinator.
 attaches with what you said, a clip still recording stops and attaches, and a clip in review attaches with the
 frames picked so far.
 
+- **Screenshot on its own, ⌥⇧S with no session.** The same shortcut, or Take a screenshot in the menu, opens the
+  picker without starting a session or opening the microphone (`ToolCoordinator.standaloneScreenshot`). There is no note
+  to say, so the first click on a window or drag over a region takes the picture; Esc or the pill's discard cancels.
+  The pill shows the tool's page with its icon where the waveform would be, and no clock or pause. The PNG is saved
+  in a session folder of its own as a session with no words and one screenshot (no `audio.caf`), so Recent sessions
+  lists it. A session with no words and a single picture with no note is copied as that picture alone
+  (`ClipboardPlan.items(for: Session)`, `ClipboardItem.image`): PNG data and its file URL, no marker text, even with
+  "Copy attachments with the text" off, and the pill says "Screenshot copied". "Paste for you" never pastes it and
+  it is never refined. Starting dictation while you pick leaves the screenshot to finish and copy on its own. Without
+  screen recording allowed, the shortcut opens setup. `--shot x,y,w,h` takes one in the sandbox.
 - **Screenshot, ⌥⇧S while you dictate.** `ScreenFreezer` captures every screen with ScreenCaptureKit, leaving Koe's own windows out,
   and lists the windows on them front to back (CGWindowList). The overlay shows the frozen screens dimmed from the moment it opens,
   and clear where you drag or picked. The window under the pointer is framed: clear of the dim and outlined as a

@@ -5,6 +5,8 @@ import Foundation
 public enum ClipboardItem: Sendable, Equatable {
     case text(plain: String, html: String)
     case file(URL)
+    /// A picture on its own: its PNG data and its file, so an image editor and a chat box both take it.
+    case image(URL)
 }
 
 public enum ClipboardPlan {
@@ -25,10 +27,30 @@ public enum ClipboardPlan {
         return items
     }
 
+    /// The items for a session. A screenshot taken with nothing said is the picture alone, whatever `copyFiles` says,
+    /// as the picture is all there is; any other session is its bundle.
+    public static func items(for session: Session, copyFiles: Bool,
+                             exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }) -> [ClipboardItem] {
+        if let picture = picture(of: session) {
+            return exists(picture) ? [.image(picture.standardizedFileURL)] : []
+        }
+        return items(for: BundleComposer().compose(session), copyFiles: copyFiles, exists: exists)
+    }
+
+    /// The screenshot of a session that holds nothing else: no words, one screenshot and no note on it.
+    public static func picture(of session: Session) -> URL? {
+        guard session.words.isEmpty, session.annotations.count == 1, let only = session.annotations.first,
+              case .screenshot(let asset) = only.kind, only.trimmedNote == nil else { return nil }
+        return asset.url
+    }
+
     /// What the pill shows once the bundle is on the clipboard, then what to do with it. `together` is when one ⌘V
     /// brings the attachments in after the words.
     public static func summary(for items: [ClipboardItem], pasted: Bool,
                                together: Bool = false) -> (title: String, detail: String) {
+        if items.contains(where: { if case .image = $0 { true } else { false } }) {
+            return ("Screenshot copied", "Press ⌘V to paste it anywhere")
+        }
         let files = items.filter { if case .file = $0 { true } else { false } }.count
         let attachments = files == 0 ? "" : files == 1 ? " and 1 attachment" : " and \(files) attachments"
         if pasted { return ("Pasted for you", "Your words\(attachments) went straight in") }

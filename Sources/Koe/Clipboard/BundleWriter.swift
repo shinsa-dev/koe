@@ -5,7 +5,8 @@ import KoeCore
 /// Puts a bundle on the clipboard as `ClipboardPlan` lays it out, and can press ⌘V for you.
 @MainActor
 enum BundleWriter {
-    /// Writes the items in order: the text item carries plain text and HTML, each file item its file URL.
+    /// Writes the items in order: the text item carries plain text and HTML, each file item its file URL, a
+    /// picture its PNG data and its file URL.
     @discardableResult
     static func write(_ items: [ClipboardItem], to pasteboard: NSPasteboard = .general) -> Bool {
         guard !items.isEmpty else { return false }
@@ -16,6 +17,9 @@ enum BundleWriter {
                 entry.setString(plain, forType: .string)
                 entry.setString(html, forType: .html)
             case .file(let url):
+                entry.setString(url.absoluteString, forType: .fileURL)
+            case .image(let url):
+                if let png = try? Data(contentsOf: url) { entry.setData(png, forType: .png) }
                 entry.setString(url.absoluteString, forType: .fileURL)
             }
             return entry

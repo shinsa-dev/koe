@@ -90,10 +90,14 @@ public struct HistoryEntry: Sendable, Equatable, Identifiable {
 
     public var attachmentCount: Int { session.annotations.count }
 
-    /// The start of what you said, cut at a word with "…", or what the session holds when you said nothing.
+    /// The start of what you said, cut at a word with "…", or what the session holds when you said nothing: a
+    /// screenshot taken on its own is named after the app it shows.
     public func title(limit: Int = 44) -> String {
         let text = session.words.map(\.text).joined(separator: " ")
         guard !text.isEmpty else {
+            if ClipboardPlan.picture(of: session) != nil {
+                return session.annotations.first?.source.map { "Screenshot of \($0.app)" } ?? "Screenshot"
+            }
             return attachmentCount == 1 ? "1 attachment" : "\(attachmentCount) attachments"
         }
         guard text.count > limit else { return text }
