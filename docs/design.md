@@ -97,7 +97,8 @@ Sources/Koe/Settings/ The window: settings on one page
 Sources/Koe/Transcription/ Transcriber, ActiveTranscriber (picks the model), WindowedTranscriber with Parakeet
                    (FluidAudio) and Whisper (WhisperKit), AppleSpeechTranscriber (SpeechAnalyzer), ModelStore
                    (downloads), AudioSource: microphone and file
-Sources/Koe/Session/ SessionController: one session at a time, from the hotkey to the finished Session
+Sources/Koe/Session/ SessionController: one session at a time, from the hotkey to the finished Session;
+                   WakeListener ("Hey Koe" in standby)
 Sources/Koe/HUD/   The pill: a non-activating panel at the bottom of the screen, its waveform, the drop target
 Sources/Koe/Tools/ ToolCoordinator, ScreenFreezer, RegionPicker (the frozen-screen overlay), NoteCard, ToolPanel;
                    ClipTool, ClipRecorder, RecordingIndicator, ClipMovie, ClipReviewer (the clip tool)
@@ -172,6 +173,44 @@ A session can end without a key: say Koe's name and what to do as your last word
   corpus clips it found none; the name alone came up once ("Koi"), not followed by a verb. The three commands spoken
   with `say` all trigger, and "tell Koe, paste the link here and then keep going" stays prose (heard as "Telco
   pays the link").
+
+## Starting with "Hey Koe"
+
+Off by default (`KoeSettings.wakePhrase`, the first row of the Voice commands card). With it on and no session open,
+saying "Hey Koe" starts a session that already holds what you said right after the phrase.
+
+- **When it listens** (`WakePlan`, `KoeCore`). Only with the switch on, the microphone allowed, an input that isn't a
+  Bluetooth headset, Fluid Speech Pro or a Parakeet loaded as the live model, and no session open. Otherwise the
+  row says why, and the microphone closes between sessions as it does with the switch off. `InputDevice` reads
+  whether the default input's transport is Bluetooth and follows changes, such as AirPods connecting; headphones
+  used only for sound with the Mac's own microphone don't count. Apple's model is never used for it: it streams
+  and can't read a short stretch on its own.
+- **Standby** (`MicrophoneTap`). The one microphone engine keeps running and its tap feeds a ring of the last 10 s
+  (`AudioRing`) and `WakeListener`. Nothing of it is written to disk or kept past the ring.
+- **The gate** (`WakeGate`, `KoeCore`). Levels alone, every 50 ms: an utterance starts 10 dB over the room's floor (the
+  10th percentile of the last 10 s), needs 0.25 s of loud time, and ends after 0.4 s of quiet. Each utterance gets one
+  decode of its first 1.5 s (from 0.2 s before its onset), or less when it ends sooner, and nothing else is read: a
+  call or a video costs one decode until it falls quiet. A decode asked for while one runs is dropped, not queued.
+- **The phrase** (`WakePhrase`, `KoeCore`). "Hey" ("hay", "hei", "heh", "he") and then Koe's name as
+  `VoiceCommand.names` spells it, as the first decoded words, or the two run together ("Heiko"). "Hey cool" is
+  not the phrase, as "cool" isn't a spelling of the name.
+- **The hand-over.** A match starts a session with `MicrophoneSource(preroll:)`: the tap goes to the session in one
+  step, after the ring's audio from where the phrase ended, so nothing said after it is lost and no device restarts.
+  The start is timed from the match, like a key press, and keeps the 50 ms cap. Like a key start it trusts the last
+  answer about the microphone and asks again behind the session, throwing it away if access is gone. Standby stays
+  open through the session and listens again once it ends.
+- **What it costs.** The orange microphone dot stays on while it listens. Bluetooth headsets are left alone, as
+  holding their microphone drops their sound to call quality. A decode takes the live model on the Neural Engine for
+  about 40 ms (median, worst 99 ms). Over this Mac's recorded sessions, which are nearly all speech, `Koe --bench
+  --wake` counted about 12 decodes a minute (9,909 over 843 minutes), so the Neural Engine is busy under 1% of the
+  time. A quiet room costs far less: only the levels, a few multiplications per 50 ms on the CPU.
+  Wake decodes run beside a refine rather than waiting for it, as a refine can take a minute and "Hey Koe" would be
+  deaf after every session; they share the Neural Engine with it, and a session that starts pauses the refine as
+  before.
+- **False wakes.** `Koe --bench --wake` plays every saved session (or the newest `count`, or the files named) into
+  standby as the microphone would, reads each stretch the gate asks for with Fluid Speech Pro, and counts decodes and
+  wakes. Saved sessions are speech meant for the clipboard, so any wake in one is false: there were none in
+  this Mac's 707 sessions (843 minutes). A clip made with `say` ("Hey Koe, the deploy failed again…") wakes, read as "Heiko".
 
 ## The clipboard
 
@@ -300,6 +339,8 @@ that no longer exists is left out; with "Copy files with the text" off, only the
   each transcript. Both benches take `--gain off` to hand the models the recording without `InputGain`.
 - **Command benchmark.** `Koe --bench --commands` counts voice commands where nobody meant one (Voice commands →
   False triggers).
+- **Wake benchmark.** `Koe --bench --wake` counts decodes and false wakes in standby (Starting with "Hey Koe" →
+  False wakes).
 - **Input gain.** Microphones hand Koe speech around -28 dBFS, so `CaptureStream` runs `InputGain` (`KoeCore`) on a
   copy of each buffer before the transcriber and the waveform see it: it measures 10 ms blocks, moves only on blocks
   10 dB over the room's noise floor, aims speech at -18 dBFS, adds at most 18 dB, eases back to none 0.3 s into a

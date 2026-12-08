@@ -1,7 +1,7 @@
 import Foundation
 import KoeCore
 
-/// `Koe --bench [--model <id> | --refine | --commands] [--gain off] [count | audio files…]`: replays recorded sessions through the
+/// `Koe --bench [--model <id> | --refine | --commands | --wake] [--gain off] [count | audio files…]`: replays recorded sessions through the
 /// live window, fed 0.9 s at a time as the microphone would, and checks each ends with the same words as one decode of the whole recording.
 /// It prints how long the model took to load and each pass took, against the 0.9 s it has. It reads the newest
 /// sessions on this Mac with the default model, or the one named; nothing leaves it.
@@ -57,11 +57,12 @@ enum TailBench {
         return 0
     }
 
-    /// `--refine` and `--commands` read every recording unless told otherwise; nil for the tail bench itself.
+    /// `--refine`, `--commands` and `--wake` read every recording unless told otherwise; nil for the tail bench itself.
     private static func otherBench(_ arguments: [String]) async -> Int32? {
-        let rest = arguments.filter { !["--refine", "--commands", "--text"].contains($0) }
+        let rest = arguments.filter { !["--refine", "--commands", "--wake", "--text"].contains($0) }
         let files = recordings(rest.isEmpty ? [String(Int.max)] : rest)
         if arguments.contains("--commands") { return await CommandBench.run(files) }
+        if arguments.contains("--wake") { return await WakeBench.run(files) }
         if arguments.contains("--refine") { return await RefineBench.run(files, vocabulary: vocabulary) }
         return nil
     }

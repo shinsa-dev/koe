@@ -24,7 +24,8 @@ struct VoiceCommandsGroup: View {
     /// Why it isn't listening when it should be, otherwise what listening costs.
     private var wakeDetail: String {
         WakeStatus.shared.plan.reason
-            ?? "Keeps the microphone on, with its orange dot, and reads the start of each thing you say on device. Uses some battery."
+            ?? "Keeps the microphone on, with its orange dot, and reads the start of each thing you say on the Neural Engine. "
+            + "Uses some battery."
     }
 
     private var wakeBinding: Binding<Bool> {
