@@ -6,15 +6,15 @@ on:
     branches: [main]
   pull_request:
   merge_group:
-  # GitHub evicts a cache nobody reads for 7 days, and a pull request can only fall back to main's build trees. This
-  # run reads main's trees every 3 days, and builds and saves them again when they are gone.
+  # GitHub deletes a cache nobody read for 7 days. A daily run on main reads its build trees, so a quiet week never
+  # leaves pull requests to build cold.
   schedule:
-    - cron: '17 6 */3 * *'
-  workflow_dispatch:
+    - cron: '17 4 * * *'
 
-# Per event, so a scheduled run on main never cancels the push run Release waits for.
+# The daily run has a group of its own: GitHub keeps one pending run per group, so in main's it could replace a
+# queued push run, which Release waits on.
 concurrency:
-  group: test-${{ github.event_name }}-${{ github.ref }}
+  group: test-${{ github.ref }}${{ github.event_name == 'schedule' && '-daily' || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -47,7 +47,7 @@ jobs:
       - run: swift test
       - if: >-
           github.event_name == 'push' ||
-          ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.cache.outputs.cache-hit != 'true') ||
+          (github.event_name == 'schedule' && steps.cache.outputs.cache-hit != 'true') ||
           (github.event_name == 'pull_request' && steps.cache.outputs.cache-matched-key == '')
         uses: actions/cache/save@v4
         with:
@@ -55,10 +55,10 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Budget
         if: ${{ !cancelled() }}
-        # A run that restored no tree builds from scratch (59-64 s measured), so it gets a cold budget.
-        run: scripts/ci-budget.sh ${{ steps.cache.outputs.cache-matched-key != '' && 35 || 90 }}
+        # A run that found no build tree to restore compiles everything (about 60 s), so it gets a cold budget.
+        run: scripts/ci-budget.sh ${{ steps.cache.outputs.cache-matched-key != '' && '35' || '90' }}
 
-  # The whole app, so a compile error in Sources/Koe stays red. Main saves its build tree on every push, and on a scheduled or manual run that missed it, and a pull request run when it found none to restore; a
+  # The whole app, so a compile error in Sources/Koe stays red. Main saves its build tree on every push and on a daily run when it has moved on, and a pull request run when it found none to restore; a
   # pull request starts from its own newest one, or main's; scripts/ci_source_times.py gives each file a time made from its content, so
   # only the files the pull request changed, and what depends on them, compile again. The cache lists `.build/*`, not `.build`: it archives a listed folder whole, so the
   # exclusion of the git mirrors only works on its children. The mirrors have a cache of their own, keyed on Package.resolved alone: without them SwiftPM
@@ -92,7 +92,7 @@ jobs:
           key: ${{ steps.mirrors.outputs.cache-primary-key }}
       - if: >-
           github.event_name == 'push' ||
-          ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.cache.outputs.cache-hit != 'true') ||
+          (github.event_name == 'schedule' && steps.cache.outputs.cache-hit != 'true') ||
           (github.event_name == 'pull_request' && steps.cache.outputs.cache-matched-key == '')
         uses: actions/cache/save@v4
         with:
@@ -102,8 +102,8 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Budget
         if: ${{ !cancelled() }}
-        # A run that restored no tree builds from scratch (119-129 s measured), so it gets a cold budget.
-        run: scripts/ci-budget.sh ${{ steps.cache.outputs.cache-matched-key != '' && 60 || 150 }}
+        # A cold build of the whole app took 120 to 142 s.
+        run: scripts/ci-budget.sh ${{ steps.cache.outputs.cache-matched-key != '' && '60' || '180' }}
 
   scripts:
     runs-on: ubuntu-latest
