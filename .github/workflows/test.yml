@@ -46,7 +46,12 @@ jobs:
             core-${{ runner.os }}-xcode-26.3-${{ github.event_name == 'pull_request' && format('pr{0}-', github.event.number) || '' }}
             core-${{ runner.os }}-xcode-26.3-
       - run: python3 scripts/ci_source_times.py
-      - run: swift test
+      # Bash for pipefail, so a failing test stays red through tee.
+      - shell: bash
+        run: swift test 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - id: compiled
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci_compiled.py "$RUNNER_TEMP/build.log" KoeCore KoeCoreTests
       - if: >-
           github.event_name == 'push' ||
           (github.event_name == 'schedule' && steps.cache.outputs.cache-hit != 'true') ||
@@ -57,8 +62,9 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Budget
         if: ${{ !cancelled() }}
-        # A run that found no build tree to restore compiles everything (about 60 s), so it gets a cold budget.
-        run: scripts/ci-budget.sh ${{ steps.cache.outputs.cache-matched-key != '' && '35' || '90' }}
+        # A run that found no build tree compiles everything (43 to 71 s), and one that recompiled KoeCore after a change
+        # rebuilds nearly all of its tests (56 to 86 s), so both get the cold budget. The warm one is for compiling nothing.
+        run: scripts/ci-budget.sh ${{ (steps.cache.outputs.cache-matched-key == '' || steps.compiled.outputs.compiled == 'true') && '90' || '35' }}
 
   # The whole app, so a compile error in Sources/Koe stays red. Main saves its build tree on every push and on a daily run when it has moved on, and a pull request run when it found none of its own (keyed `pr<n>`); a
   # pull request starts from its own newest one, or main's; scripts/ci_source_times.py gives each file a time made from its content, so
@@ -88,7 +94,12 @@ jobs:
           path: .build/repositories
           key: app-mirrors-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
       - run: python3 scripts/ci_source_times.py
-      - run: swift build --disable-automatic-resolution
+      # Bash for pipefail, so a failing build stays red through tee.
+      - shell: bash
+        run: swift build --disable-automatic-resolution 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - id: compiled
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci_compiled.py "$RUNNER_TEMP/build.log" Koe KoeCore
       - if: steps.mirrors.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
@@ -107,8 +118,9 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Budget
         if: ${{ !cancelled() }}
-        # A cold build of the whole app took 120 to 142 s. A warm run that also saves its tree (every push) took 67 to 73 s.
-        run: scripts/ci-budget.sh ${{ steps.cache.outputs.cache-matched-key == '' && '180' || (steps.save.outcome == 'success' && '90' || '60') }}
+        # A cold build of the whole app took 120 to 142 s, and a run that recompiled Koe after a change up to 101 s, so both
+        # get the cold budget. Compiling nothing, a run that also saves its tree (every push) took 67 to 73 s.
+        run: scripts/ci-budget.sh ${{ (steps.cache.outputs.cache-matched-key == '' || steps.compiled.outputs.compiled == 'true') && '180' || (steps.save.outcome == 'success' && '90' || '60') }}
 
   scripts:
     runs-on: ubuntu-latest
