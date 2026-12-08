@@ -37,6 +37,8 @@ public struct KoeSettings: Sendable, Equatable {
     public var removedNames: [String] = []
     /// The voice commands that finish a session ("Koe, paste"); one turned off is ordinary speech.
     public var voiceCommands: Set<VoiceCommand> = Set(VoiceCommand.allCases)
+    /// Listen for "Hey Koe" between sessions and start one. Keeps the microphone open, so it is off until you turn it on.
+    public var wakePhrase = false
 
     public static let recentChoices = [3, 5, 10]
 
@@ -54,6 +56,7 @@ public struct KoeSettings: Sendable, Equatable {
         public static let dictionaryWords = "dictionaryWords"
         public static let learnedNames = "learnedNames"
         public static let removedNames = "removedNames"
+        public static let wakePhrase = "wakePhrase"
         public static func voiceCommand(_ command: VoiceCommand) -> String { "voiceCommand.\(command.rawValue)" }
     }
 
@@ -85,6 +88,7 @@ public struct KoeSettings: Sendable, Equatable {
             guard let isOn = values[Key.voiceCommand(command)] as? Bool else { continue }
             if isOn { voiceCommands.insert(command) } else { voiceCommands.remove(command) }
         }
+        if let wake = values[Key.wakePhrase] as? Bool { wakePhrase = wake }
     }
 
     private mutating func readDictionary(_ values: [String: Any]) {
@@ -98,7 +102,7 @@ public struct KoeSettings: Sendable, Equatable {
          Key.freezeScreen: freezeScreen, Key.pasteTogether: pasteTogether, Key.clickToComment: clickToComment,
          Key.pauseMedia: pauseMedia, Key.deletedModels: deletedModels.map(\.rawValue).sorted(),
          Key.dictionaryWords: dictionaryWords,
-         Key.learnedNames: learnedNames, Key.removedNames: removedNames]
+         Key.learnedNames: learnedNames, Key.removedNames: removedNames, Key.wakePhrase: wakePhrase]
             .merging(updateChannel.map { [Key.updateChannel: $0.rawValue] } ?? [:]) { current, _ in current }
             .merging(shortcuts.values) { current, _ in current }
             .merging(VoiceCommand.allCases.map { (Key.voiceCommand($0), voiceCommands.contains($0)) }) { current, _ in current }
