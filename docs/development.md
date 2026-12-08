@@ -74,16 +74,17 @@ Test also runs on `main` once a day, to keep its build trees from expiring (see 
 |---|---|---|---|---|
 | Lint | `lint` | `ubuntu-24.04` | SwiftLint 0.65.1 `--strict`, actionlint, shellcheck on `build.sh` and `scripts/*.sh` | 25 s |
 | Test | `core` | `macos-26` | `KOE_CORE_ONLY=1 swift test`: KoeCore and its tests alone, from the newest build tree `main` saved | 35 s, 90 s cold |
-| Test | `app` | `macos-26` | `swift build` of the whole app, from the newest build tree `main` saved | 60 s, 180 s cold |
+| Test | `app` | `macos-26` | `swift build` of the whole app, from the newest build tree `main` saved | 60 s, 90 s saving, 180 s cold |
 | Test | `scripts` | `ubuntu-latest` | `python3 -m unittest discover -s scripts -p 'test_*.py'` | 15 s |
 
 - **Budgets.** Each job's last step, `scripts/ci-budget.sh <seconds>`, reads the age of the `Runner.Worker` among its
   parent processes, which the runner starts when it takes the job, and fails the job when it ran longer than its budget, naming
-  both times. Time in the queue does not count; setup does. A slow job is a bug to find, never a budget to raise. `app` is the one exception: warm on GitHub's free macOS runner it
-  measured 67 s with nothing to compile (11 s restoring its tree, 13 s before SwiftPM starts, 18 s fetching the
-  packages, 21 s planning and linking, 7 s saving), so its budget is 60 s and a warm pull request run skips the save.
+  both times. Time in the queue does not count; setup does. A slow job is a bug to find, never a budget to raise. `app` has three: a warm pull
+  request or merge queue run, which saves nothing, took 39 to 48 s and keeps 60 s. A warm run that also saves its
+  tree (every push to `main`, and a daily run that missed) took 67 to 73 s with nothing to compile, 7 to 11 s of it
+  saving 250 MB, so it gets 90 s; the Budget step reads whether the save step ran.
   A macOS job that found no build tree to restore compiles everything, about 60 s for `core` and 120 to 142 s for
-  `app`, so it is held to a cold budget instead: 90 s and 180 s. A slow warm run still fails at 35 s and 60 s.
+  `app`, so it is held to a cold budget instead: 90 s and 180 s. A slow warm run still fails at 35 s, and at 60 s or 90 s.
 - **Build trees.** Each macOS job saves its build tree on every push to `main`, on the daily run when `main` has moved
   on since its last tree, and on a pull request run that found no tree of its own, under a key of
   the job, the Xcode and the commit (`app` adds `Package.resolved`, a pull request `pr<n>`). A pull request restores its

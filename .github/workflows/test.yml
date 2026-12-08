@@ -94,7 +94,8 @@ jobs:
         with:
           path: .build/repositories
           key: ${{ steps.mirrors.outputs.cache-primary-key }}
-      - if: >-
+      - id: save
+        if: >-
           github.event_name == 'push' ||
           (github.event_name == 'schedule' && steps.cache.outputs.cache-hit != 'true') ||
           (github.event_name == 'pull_request' && !contains(steps.cache.outputs.cache-matched-key, format('-pr{0}-', github.event.number)))
@@ -106,8 +107,8 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Budget
         if: ${{ !cancelled() }}
-        # A cold build of the whole app took 120 to 142 s.
-        run: scripts/ci-budget.sh ${{ steps.cache.outputs.cache-matched-key != '' && '60' || '180' }}
+        # A cold build of the whole app took 120 to 142 s. A warm run that also saves its tree (every push) took 67 to 73 s.
+        run: scripts/ci-budget.sh ${{ steps.cache.outputs.cache-matched-key == '' && '180' || (steps.save.outcome == 'success' && '90' || '60') }}
 
   scripts:
     runs-on: ubuntu-latest
