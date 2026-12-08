@@ -9,7 +9,7 @@ struct WakePhraseTests {
         }
     }
 
-    @Test(arguments: ["Hey Koe", "Hey, Koe.", "Hey Koi", "Hey, Co. Fix", "Hay Coe", "Hey co a"])
+    @Test(arguments: ["Hey Koe", "Hey, Koe.", "Hey Koi", "Hey, Co. Fix", "Hay Coe", "Hey co a", "Hey Koei", "Hey kue", "Hi Kui"])
     func hearsThePhraseHoweverTheModelSpellsIt(_ said: String) {
         let heard = words(said)
         let nameWords = said.lowercased().hasSuffix("co a") ? 2 : 1

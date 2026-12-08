@@ -87,7 +87,8 @@ behaviour it describes. `docs/development.md` covers building, signing, updates 
   bar) and back when it closes. Keep that when adding windows.
 - Voice commands (`VoiceCommand`) only act as the last words, after a pause, and never while a tool is open; the
   words from `Session.commandAt` on are cut from every copy, refine and recovery. Add a heard spelling of the name
-  to `VoiceCommand.names` with a test, never an everyday word ("cool"), and never loosen the pause.
+  to `VoiceCommand.names` with a test; an everyday word ("cool") goes in `everydayNames`, which only counts at a
+  sentence start or after a pause. Never loosen the pause.
 - "Hey Koe" (`WakeListener`) is off by default and only listens while `WakePlan` says so. Standby audio is held in
   memory, never saved, and `WakeGate` decodes each utterance once, its first 1.5 s; never decode standby audio
   continuously. A match hands the running tap to the session (`MicrophoneTap.handOver`), never restarts the device.

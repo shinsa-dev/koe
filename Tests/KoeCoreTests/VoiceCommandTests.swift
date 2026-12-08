@@ -3,10 +3,10 @@ import KoeCore
 import Testing
 
 struct VoiceCommandTests {
-    /// Words a second apart, each half a second long.
+    /// Words 0.6 s apart, each half a second long, so no pause sits between them.
     private func words(_ text: String, from start: AudioTime = 0) -> [TimedWord] {
         text.split(separator: " ").enumerated().map { index, word in
-            let begin = start + Double(index)
+            let begin = start + Double(index) * 0.6
             return TimedWord(String(word), start: begin, end: begin + 0.5)
         }
     }
@@ -35,7 +35,7 @@ struct VoiceCommandTests {
     @Test func otherEndingsAreProse() {
         #expect(VoiceCommand.trailing(words("then paste")) == nil)
         #expect(VoiceCommand.trailing(words("Koe, paste it here")) == nil)
-        #expect(VoiceCommand.trailing(words("Koe, send")) == nil)
+        #expect(VoiceCommand.trailing(words("Koe, sandwich")) == nil)
         #expect(VoiceCommand.trailing(words("paste")) == nil)
         #expect(VoiceCommand.trailing([]) == nil)
     }
@@ -47,8 +47,61 @@ struct VoiceCommandTests {
     }
 
     @Test func theNameListHoldsNoEverydayWord() {
-        let everyday: Set = ["cool", "coy", "quay", "cow", "go", "call", "coal", "a", "okay"]
+        let everyday: Set = ["cool", "coy", "quay", "cow", "go", "call", "coal", "a", "okay", "core", "key", "qa", "kuwait"]
         #expect(VoiceCommand.names.allSatisfy { $0.count > 1 || !everyday.contains($0[0]) })
+        #expect(VoiceCommand.everydayNames.contains(["cool"]))
+    }
+
+    /// How Fluid Speech Pro, Whisper and Apple's model wrote "Koe, complete", "Koe copy" and "Koe, cancel" in your own
+    /// recordings.
+    @Test(arguments: [
+        ("Koei, complete.", VoiceCommand.paste), ("kue complete", .paste), ("Koe, compete.", .paste), ("coe done", .paste),
+        ("Kui cancel", .discard), ("Koei copy", .copy), ("Kwee, never mind.", .discard), ("Koi, send it.", .paste),
+        ("Kore, scratch that.", .discard), ("Koey, copy that.", .copy), ("Ko e, delete it", .discard),
+    ])
+    func hearsYourOwnSpellingsAndOtherVerbs(_ ending: String, _ command: VoiceCommand) {
+        let said = words("fix the header. " + ending)
+        #expect(VoiceCommand.trailing(said)?.command == command)
+        #expect(VoiceCommand.trailing(said)?.start == said[3].start)
+    }
+
+    @Test(arguments: [
+        ("Cool, complete.", VoiceCommand.paste), ("Kuwait copy.", .copy), ("Who will, cancel.", .discard),
+        ("QA copy", .copy), ("Core, done.", .paste),
+    ])
+    func everydaySpellingsCountAtTheStartOfASentence(_ ending: String, _ command: VoiceCommand) {
+        #expect(VoiceCommand.trailing(words("Fix the header. " + ending))?.command == command)
+        #expect(VoiceCommand.trailing(words(ending))?.command == command)
+        #expect(VoiceCommand.trailing(words("fix the header " + ending)) == nil)
+    }
+
+    @Test func everydaySpellingsCountAfterAPause() {
+        var said = [TimedWord("header", start: 0, end: 0.5), TimedWord("cool", start: 0.6, end: 0.9),
+                TimedWord("complete", start: 1, end: 1.5)]
+        #expect(VoiceCommand.trailing(said) == nil)
+        said[1] = TimedWord("cool", start: 0.9, end: 1.2)
+        said[2] = TimedWord("complete", start: 1.3, end: 1.8)
+        #expect(VoiceCommand.trailing(said)?.command == .paste)
+    }
+
+    @Test func noVerbBelongsToTwoCommands() {
+        let keys = VoiceCommand.allCases.map { Set($0.verbs.map { $0.map(CustomDictionary.soundKey) }) }
+        #expect(keys[0].isDisjoint(with: keys[1]) && keys[0].isDisjoint(with: keys[2]) && keys[1].isDisjoint(with: keys[2]))
+    }
+
+    @Test func everyVerbAndAlternativeActs() {
+        for command in VoiceCommand.allCases {
+            for verb in command.verbs.map({ $0.joined(separator: " ") }) + command.alternatives {
+                #expect(VoiceCommand.trailing(words("all set. Koe, " + verb + "."))?.command == command, "\(verb)")
+            }
+            #expect(command.verbs.first == [command.rawValue])
+        }
+    }
+
+    @Test func theWindowHoldsTheLongestCommandAndTheWordBefore() {
+        let said = words("Fix it. Who will, throw it away.")
+        #expect(VoiceCommand.window >= 6)
+        #expect(VoiceCommand.trailing(Array(said.suffix(VoiceCommand.window)))?.command == .discard)
     }
 
     @Test func aCommandTurnedOffIsOrdinarySpeech() {

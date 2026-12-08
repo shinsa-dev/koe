@@ -6,7 +6,7 @@ public enum WakePhrase {
     public static let phrase = "Hey Koe"
 
     /// How models write "hey" before a name.
-    public static let greetings: Set<String> = ["hey", "hay", "hei", "heh", "he"]
+    public static let greetings: Set<String> = ["hey", "hay", "hei", "heh", "he", "hi", "hej"]
 
     /// Where the phrase ends when the words start with it, in the words' own time; nil otherwise.
     public static func end(of words: [TimedWord]) -> AudioTime? {

@@ -33,6 +33,12 @@ struct VoiceCommandsGroup: View {
     }
 
     private func detail(_ command: VoiceCommand) -> String {
+        let words = command.alternatives.map { "\"\($0)\"" }
+        let also = " Also " + words.dropLast().joined(separator: ", ") + " or " + words.last! + "."
+        return action(command) + also
+    }
+
+    private func action(_ command: VoiceCommand) -> String {
         switch command {
         case .paste: canPaste ? "Finishes and pastes into the app you're in." : "Finishes and copies. Pasting needs Accessibility, above."
         case .copy: "Finishes and copies, without pasting."

@@ -356,7 +356,8 @@ private extension SessionController {
     func checkForCommand(_ take: Take) {
         guard phase == .recording, take === self.take, take.ledger.openCount == 0 else { return }
         let enabled = voiceCommands()
-        let tail = Array((take.transcript.words.suffix(3) + take.transcript.pending.suffix(3)).suffix(3))
+        let window = VoiceCommand.window
+        let tail = Array((take.transcript.words.suffix(window) + take.transcript.pending.suffix(window)).suffix(window))
         guard !enabled.isEmpty, let match = VoiceCommand.heard(tail, levels: take.source.levels, enabled: enabled) else { return }
         take.command = match.command
         take.session.endWithCommand(at: match.start)

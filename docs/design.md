@@ -146,15 +146,22 @@ A session can end without a key: say Koe's name and what to do as your last word
   (it still needs Accessibility; without it, it only copies). "Koe, copy" finishes and copies only. "Koe, discard"
   throws the recording away, as the pill's discard does. The pill says what happened as it would for the button
   ("Pasted for you", "Copied to clipboard", "Recording thrown away"). Each has a switch in the Voice commands card
-  (`VoiceCommandsGroup`), all on by default; one switched off is ordinary speech. The phrases are fixed: nothing in
-  Koe is typed, so there is no field to change them.
-- **Matching** (`VoiceCommand`, `KoeCore`). Only the last words count: the verb, by `CustomDictionary`'s sound key,
-  and before it Koe's name as a model may spell it (`VoiceCommand.names`). No saved session on this Mac has the
-  name said aloud, so the list comes from elsewhere: Koi, Coe and Kway from the request, Co and "Co a" from what Fluid
-  Speech Pro wrote when `say` spoke the commands, and a few near spellings (Kwe, Kowe, Kohe, Ko, Kou). It holds no
-  everyday word: an earlier list with Cool, Coy and Quay heard the name 54 times in saved sessions, 53 of them
-  "cool", so "that's cool, copy" would have ended a session. Punctuation and case don't matter. Apple's model is
-  given "Koe" as a contextual string while any command is on.
+  (`VoiceCommandsGroup`), all on by default; one switched off is ordinary speech. Nothing in Koe is typed, so there
+  is no field to change them; instead each takes many verbs (`VoiceCommand.verbs`), and its row names a few:
+  paste also as "complete", "done", "send", "submit", "enter", "finish" and the like; copy as "copy that", "save",
+  "keep", "stop"; discard as "cancel", "delete", "scrap", "scratch that", "never mind", "throw it away". Each list
+  also holds how models mishear the verb ("compete", "coffee", "discord", "council"). No verb belongs to two
+  commands.
+- **Matching** (`VoiceCommand`, `KoeCore`). Only the last words count: a verb, by `CustomDictionary`'s sound key,
+  and before it Koe's name as a model may spell it. Read with `--bench --refine --text` on recordings of you saying
+  the commands, the models wrote "Koe" as Koei and "who will" (Whisper), cool, kue and QA (Fluid Speech Pro), Kuwait,
+  Kui and cool (Apple's), and coe and Kuwait live; `say` gives Co and "Co a". `VoiceCommand.names` holds those and
+  the spellings near them (Koi, Koey, Kwee, Kway, Kuei, Kore, "Ko e" and some forty more). Spellings that are also
+  everyday words (`VoiceCommand.everydayNames`: cool, core, Kuwait, QA, key, queue, coy, quay, "who will") count
+  only as the first word of a sentence or after 0.3 s of pause (`VoiceCommand.nameGap`), as you stop before you
+  address Koe: "Cool, complete." pastes, "that's cool, copy" stays prose. Punctuation and case don't matter.
+  `SessionController` reads the last `VoiceCommand.window` words. Apple's model is given "Koe" as a contextual
+  string while any command is on.
 - **The pause.** The command acts only once the `LevelTrack` has stayed at the noise floor for 0.8 s
   (`VoiceCommand.pause`), counted from 0.2 s past the verb's end (`VoiceCommand.tail`), as models time a word's end
   before its sound fades. So it acts 1 s after the verb's timed end. So "tell Koe, paste the link here" mid-sentence, with speech right after it, stays prose. `SessionController`
@@ -169,10 +176,11 @@ A session can end without a key: say Koe's name and what to do as your last word
 - **False triggers.** `Koe --bench --commands` replays every saved session a word at a time against its levels (or
   the newest `count`, or the `audio.caf` files named; one without saved words, like `scripts/corpus.sh`'s clips,
   streams through the live model as a session does) and prints each command it finds, marked a trigger when its pause
-  followed, and counts each spelling of the name it heard. On this Mac's 696 sessions (833 minutes) and the 30
-  corpus clips it found none; the name alone came up once ("Koi"), not followed by a verb. The three commands spoken
-  with `say` all trigger, and "tell Koe, paste the link here and then keep going" stays prose (heard as "Telco
-  pays the link").
+  followed, and counts each spelling of the name it heard. With the wider verbs and names, on this Mac's 712
+  sessions (844 minutes) and the 30 corpus clips it found none; the name alone came up 11 times (Koei 8, Koi, Kueh,
+  Kuei), and the three commands it found as last words (you describing them mid-sentence: "Koei, complete, and that
+  should…", "kui cancel") were each followed by more speech, so none fired. The three commands spoken with `say` all
+  trigger, and "tell Koe, paste the link here and then keep going" stays prose (heard as "Telco pays the link").
 
 ## Starting with "Hey Koe"
 
@@ -191,9 +199,9 @@ saying "Hey Koe" starts a session that already holds what you said right after t
   10th percentile of the last 10 s), needs 0.25 s of loud time, and ends after 0.4 s of quiet. Each utterance gets one
   decode of its first 1.5 s (from 0.2 s before its onset), or less when it ends sooner, and nothing else is read: a
   call or a video costs one decode until it falls quiet. A decode asked for while one runs is dropped, not queued.
-- **The phrase** (`WakePhrase`, `KoeCore`). "Hey" ("hay", "hei", "heh", "he") and then Koe's name as
+- **The phrase** (`WakePhrase`, `KoeCore`). "Hey" ("hay", "hei", "heh", "he", "hi", "hej") and then Koe's name as
   `VoiceCommand.names` spells it, as the first decoded words, or the two run together ("Heiko"). "Hey cool" is
-  not the phrase, as "cool" isn't a spelling of the name.
+  not the phrase: the everyday spellings (`everydayNames`) never wake, as "hey, cool" is ordinary speech.
 - **The hand-over.** A match starts a session with `MicrophoneSource(preroll:)`: the tap goes to the session in one
   step, after the ring's audio from where the phrase ended, so nothing said after it is lost and no device restarts.
   The start is timed from the match, like a key press, and keeps the 50 ms cap. Like a key start it trusts the last

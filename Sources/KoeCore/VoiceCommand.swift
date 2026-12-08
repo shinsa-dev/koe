@@ -36,21 +36,39 @@ public enum VoiceCommand: String, CaseIterable, Codable, Sendable {
         return peak <= levels.noiseFloor + TranscriptCleanup.silenceMargin ? match : nil
     }
 
-    /// The command the words end with, pause or not: Koe's name then a command's verb, as the last words.
+    /// The command the words end with, pause or not: Koe's name then one of a command's verbs, as the last words. A
+    /// spelling of the name that is also an everyday word ("cool", "core") only counts as the first word of a sentence.
     public static func trailing(_ words: [TimedWord],
                                 enabled: Set<VoiceCommand> = Set(allCases)) -> VoiceCommandMatch? {
-        guard let verbWord = words.last,
-              let command = enabled.first(where: { $0.verbKey == CustomDictionary.soundKey(verbWord.text) })
-        else { return nil }
-        let before = words.dropLast()
-        for name in names {
-            guard before.count >= name.count else { continue }
-            let heard = before.suffix(name.count)
-            if heard.map({ letters($0.text) }) == name, let first = heard.first {
-                return VoiceCommandMatch(command: command, start: first.start, end: verbWord.end)
+        let keys = words.suffix(window).map { CustomDictionary.soundKey($0.text) }
+        let heard = words.suffix(window).map { letters($0.text) }
+        for command in allCases where enabled.contains(command) {
+            for verb in command.verbKeys where keys.count > verb.count && Array(keys.suffix(verb.count)) == verb {
+                let before = Array(heard.dropLast(verb.count))
+                guard let nameLength = name(endingAt: before, inWords: words.dropLast(verb.count)) else { continue }
+                let first = words[words.count - verb.count - nameLength]
+                return VoiceCommandMatch(command: command, start: first.start, end: words[words.count - 1].end)
             }
         }
         return nil
+    }
+
+    /// How long a pause before an everyday spelling of the name makes it the name: you stop before you address Koe.
+    public static let nameGap: AudioTime = 0.3
+
+    /// How many of the last words are enough to find any command: the word before the name, the name and the verb.
+    public static let window = 1 + (names + everydayNames).map(\.count).max()! + allCases.flatMap(\.verbs).map(\.count).max()!
+
+    /// How many words Koe's name takes at the end of `heard`, or nil when they don't end with it.
+    private static func name(endingAt heard: [String], inWords words: ArraySlice<TimedWord>) -> Int? {
+        if let name = names.first(where: { heard.count >= $0.count && Array(heard.suffix($0.count)) == $0 }) {
+            return name.count
+        }
+        guard let name = everydayNames.first(where: { heard.count >= $0.count && Array(heard.suffix($0.count)) == $0 })
+        else { return nil }
+        guard let before = words.dropLast(name.count).last else { return name.count }
+        let gap = words[words.endIndex - name.count].start - before.end
+        return before.text.last.map { ".?!".contains($0) } ?? true || gap >= nameGap ? name.count : nil
     }
 
     /// Every place in a finished transcript where a session would have stopped for a command, or would have but for
@@ -65,17 +83,58 @@ public enum VoiceCommand: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    /// Whether a word is one of the ways a model spells Koe's name on its own.
+    /// Whether a word is one of the ways a model spells Koe's name on its own, not counting the everyday words.
     public static func isName(_ word: String) -> Bool {
         names.contains([letters(word)])
     }
 
-    private var verbKey: String { CustomDictionary.soundKey(rawValue) }
+    /// The ways a command is said after Koe's name, the one in `phrase` first, and the spellings models give them.
+    public var verbs: [[String]] {
+        let said: [String] = switch self {
+        case .paste:
+            ["paste", "paste it", "paste that", "complete", "completed", "done", "all done", "send", "send it", "submit",
+             "enter", "insert", "finish", "finished", "go ahead", "paced", "pasted", "taste", "compete", "competed"]
+        case .copy:
+            ["copy", "copy it", "copy that", "clipboard", "to clipboard", "save", "save it", "keep", "keep it", "stop",
+             "hold", "hold it", "coffee", "copied", "kopi"]
+        case .discard:
+            ["discard", "discard it", "cancel", "cancel it", "cancelled", "delete", "delete it", "delete that", "scrap",
+             "scrap it", "scrap that", "scratch that", "trash", "trash it", "throw it away", "throw away", "never mind",
+             "nevermind", "abort", "forget it", "forget that", "erase", "erase it", "clear", "discord", "this card",
+             "the card", "council", "counsel"]
+        }
+        return said.map { $0.split(separator: " ").map(String.init) }
+    }
 
-    /// How speech models spell "Koe", longest first: Coe, Koi, Kway, and "Co a" in two words. Never an everyday word
-    /// such as "cool", "coy" or "quay": "that's cool, copy" must stay prose.
-    public static let names: [[String]] = [["co", "a"], ["ko", "a"]]
-        + ["koe", "koi", "coe", "kway", "kwe", "kowe", "kohe", "ko", "co", "kou"].map { [$0] }
+    /// A few of the other ways to say it, for the settings.
+    public var alternatives: [String] {
+        switch self {
+        case .paste: ["complete", "done", "send"]
+        case .copy: ["copy that", "save", "stop"]
+        case .discard: ["cancel", "delete", "never mind"]
+        }
+    }
+
+    private var verbKeys: [[String]] {
+        verbs.map { $0.map(CustomDictionary.soundKey) }.sorted { $0.count > $1.count }
+    }
+
+    /// How speech models spell "Koe", however you say it (Koe, Koi, Koei, Kwee), longest first. Never an everyday
+    /// word: those are `everydayNames`.
+    public static let names: [[String]] = [
+        ["co", "a"], ["ko", "a"], ["co", "e"], ["ko", "e"], ["co", "ee"], ["ko", "ee"], ["koh", "ee"], ["co", "ey"],
+        ["ko", "ey"], ["ko", "i"], ["co", "i"], ["kuh", "way"],
+    ] + [
+        "koe", "koi", "koei", "koey", "koee", "koie", "koy", "coe", "coei", "coey", "coie", "kway", "kwe", "kwee", "kwei",
+        "kwi", "kwai", "kwey", "kue", "kui", "kuei", "kueh", "kuee", "kuey", "kuy", "kowe", "kowi", "kowee", "kohe", "kohi",
+        "koh", "ko", "co", "kou", "kore", "korey", "koree", "quoi", "kuoi", "coy", "quay", "kuwait", "kuwae", "kuwe",
+    ].filter { !everyday.contains($0) }.map { [$0] }
+
+    /// Spellings of the name that are also everyday words: they count only as the first word of a sentence, or after a
+    /// short pause, so "Cool, complete." pastes and "that's cool, copy" stays prose.
+    public static let everydayNames: [[String]] = [["who", "will"], ["who", "we"], ["coo", "ee"]] + everyday.sorted().map { [$0] }
+
+    private static let everyday: Set<String> = ["cool", "core", "coy", "quay", "kuwait", "key", "cue", "queue", "kay", "qa"]
 
     private static func letters(_ text: String) -> String {
         text.lowercased().filter { $0.isLetter }
