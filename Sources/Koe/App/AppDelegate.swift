@@ -75,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let self { nowPlaying.prepare(enabled: pausesMedia) }
             self?.followWake()
         }
+        watchWakeConditions()
         permissions.onSystemAudioChange = { [weak self] in if let self { nowPlaying.prepare(enabled: pausesMedia) } }
         nowPlaying.prepare(enabled: pausesMedia)
         FnKey.shared.onPress = { [weak self] in

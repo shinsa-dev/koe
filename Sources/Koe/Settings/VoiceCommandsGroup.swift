@@ -1,21 +1,34 @@
 import KoeCore
 import SwiftUI
 
-/// The Voice commands card: each phrase that finishes a session, what it does, and a switch. The phrases are fixed, as
-/// nothing in Koe is typed.
+/// The Voice commands card: "Hey Koe" to start, then each phrase that finishes a session, what it does, and a switch.
+/// The phrases are fixed, as nothing in Koe is typed.
 struct VoiceCommandsGroup: View {
     let library: SessionLibrary
     let canPaste: Bool
 
     var body: some View {
         SettingsGroup(title: "Voice commands",
-                      description: "Say one as your last words, then pause. Koe leaves it out of what it copies.") {
+                      description: "End with a command, then pause. Koe leaves it out of what it copies.") {
+            SettingRow(title: "Hey Koe", detail: wakeDetail) {
+                Toggle("Hey Koe", isOn: wakeBinding).toggleStyle(.koe)
+            }
             ForEach(VoiceCommand.allCases, id: \.self) { command in
                 SettingRow(title: command.phrase, detail: detail(command)) {
                     Toggle(command.phrase, isOn: binding(command)).toggleStyle(.koe)
                 }
             }
         }
+    }
+
+    /// Why it isn't listening when it should be, otherwise what listening costs.
+    private var wakeDetail: String {
+        WakeStatus.shared.plan.reason
+            ?? "Keeps the microphone on, with its orange dot, and reads the start of each thing you say on device. Uses some battery."
+    }
+
+    private var wakeBinding: Binding<Bool> {
+        Binding(get: { library.settings.wakePhrase }, set: { isOn in library.update { $0.wakePhrase = isOn } })
     }
 
     private func detail(_ command: VoiceCommand) -> String {

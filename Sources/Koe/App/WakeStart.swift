@@ -19,13 +19,22 @@ extension AppDelegate {
         WakePlan.decide(
             enabled: library.settings.wakePhrase, sessionOpen: sessions.phase.isActive,
             microphone: Self.wakeFile == nil ? permissions.checklist.status(of: .microphone) : .granted,
-            bluetooth: false, route: transcriber.currentRoute
+            bluetooth: Self.wakeFile == nil && InputDevice.shared.isBluetooth, route: transcriber.currentRoute
         )
+    }
+
+    /// Follows what the plan reads besides settings, phase and model: the input device and the microphone grant.
+    func watchWakeConditions() {
+        InputDevice.shared.onChange = { [weak self] in self?.followWake() }
+        permissions.onChecklistChange = { [weak self] in self?.followWake() }
+        if Self.wakeFile == nil { InputDevice.shared.watch() }
+        followWake()
     }
 
     /// Opens or closes standby to match the plan. Called on every change the plan reads.
     func followWake() {
         let plan = wakePlan
+        if WakeStatus.shared.plan != plan { WakeStatus.shared.plan = plan }
         if !plan.isListening { wakeListener.reset() }
         // Through a session standby stays open, so the engine runs on and the next start needs no device restart.
         let standby = plan.isListening || plan == .session && wakeStandby
@@ -49,5 +58,16 @@ extension AppDelegate {
         LatencyLog.shared.mark(.startPressed)
         if Launch.has("--print-session") { FileHandle.standardOutput.write(Data("Wake phrase heard\n".utf8)) }
         sessions.start(from: MicrophoneSource(preroll: end))
+        guard Self.wakeFile == nil else { return }
+        permissions.refreshInBackground { [weak self] in
+            if MicrophoneGate.isRevoked(recheck: $0.status(of: .microphone)) { self?.sessions.cancel() }
+        }
     }
+}
+
+/// Where "Hey Koe" stands, for its row in Settings.
+@MainActor @Observable
+final class WakeStatus {
+    static let shared = WakeStatus()
+    var plan = WakePlan.off
 }
