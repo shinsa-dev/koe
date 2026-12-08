@@ -66,13 +66,29 @@ struct VoiceCommandTests {
     }
 
     @Test(arguments: [
-        ("Cool, complete.", VoiceCommand.paste), ("Kuwait copy.", .copy), ("Who will, cancel.", .discard),
-        ("QA copy", .copy), ("Core, done.", .paste),
+        ("Cool, complete.", VoiceCommand.paste), ("Kuwait copy.", .copy), ("QA copy", .copy),
+        ("Core, paste it.", .paste),
     ])
     func everydaySpellingsCountAtTheStartOfASentence(_ ending: String, _ command: VoiceCommand) {
         #expect(VoiceCommand.trailing(words("Fix the header. " + ending))?.command == command)
         #expect(VoiceCommand.trailing(words(ending))?.command == command)
         #expect(VoiceCommand.trailing(words("fix the header " + ending)) == nil)
+    }
+
+    @Test(arguments: [
+        "Who will cancel?", "Who will cancel.", "Is that clear? Cool, clear.", "QA done.", "Core done.",
+        "Who will send it?", "Key, stop.", "Cue. Stop.", "Kay, keep it.", "Cool, cancel.", "Key, delete it.",
+        "Queue, never mind.", "Cool, done.", "Koe, paste?", "Kui, cancel?", "Cool, copy?",
+    ])
+    func everydayProseNeverActs(_ said: String) {
+        #expect(VoiceCommand.trailing(words(said)) == nil)
+        #expect(VoiceCommand.trailing(words("Fix the header. " + said)) == nil)
+    }
+
+    @Test func theNameItselfStillTakesEveryVerb() {
+        #expect(VoiceCommand.trailing(words("Fix it. Kui, cancel."))?.command == .discard)
+        #expect(VoiceCommand.trailing(words("Fix it. Koe, done."))?.command == .paste)
+        #expect(VoiceCommand.trailing(words("Fix it. Kue, stop."))?.command == .copy)
     }
 
     @Test func everydaySpellingsCountAfterAPause() {
@@ -99,7 +115,7 @@ struct VoiceCommandTests {
     }
 
     @Test func theWindowHoldsTheLongestCommandAndTheWordBefore() {
-        let said = words("Fix it. Who will, throw it away.")
+        let said = words("Fix it. Co e, throw it away.")
         #expect(VoiceCommand.window >= 6)
         #expect(VoiceCommand.trailing(Array(said.suffix(VoiceCommand.window)))?.command == .discard)
     }

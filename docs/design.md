@@ -156,10 +156,13 @@ A session can end without a key: say Koe's name and what to do as your last word
   and before it Koe's name as a model may spell it. Read with `--bench --refine --text` on recordings of you saying
   the commands, the models wrote "Koe" as Koei and "who will" (Whisper), cool, kue and QA (Fluid Speech Pro), Kuwait,
   Kui and cool (Apple's), and coe and Kuwait live; `say` gives Co and "Co a". `VoiceCommand.names` holds those and
-  the spellings near them (Koi, Koey, Kwee, Kway, Kuei, Kore, "Ko e" and some forty more). Spellings that are also
-  everyday words (`VoiceCommand.everydayNames`: cool, core, Kuwait, QA, key, queue, coy, quay, "who will") count
+  the spellings near them (Koi, Koey, Kwee, Kway, Kuei, Kore, "Ko e" and some forty more). "Who will" is left out:
+  only Whisper wrote it, which never reads live, and "Who will cancel" is a question you might end with. Spellings
+  that are also everyday words (`VoiceCommand.everydayNames`: cool, core, Kuwait, QA, key, queue, coy, quay) count
   only as the first word of a sentence or after 0.3 s of pause (`VoiceCommand.nameGap`), as you stop before you
-  address Koe: "Cool, complete." pastes, "that's cool, copy" stays prose. Punctuation and case don't matter.
+  address Koe, and only before the plain verbs (`VoiceCommand.plainVerbs`: paste, complete, copy), never a discard:
+  "Cool, complete." pastes, while "that's cool, copy", "Key, stop." and "Cool, cancel." stay prose. A transcript
+  that ends in a question mark is never a command ("Koe, paste?"). Other punctuation and case don't matter.
   `SessionController` reads the last `VoiceCommand.window` words. Apple's model is given "Koe" as a contextual
   string while any command is on.
 - **The pause.** The command acts only once the `LevelTrack` has stayed at the noise floor for 0.8 s

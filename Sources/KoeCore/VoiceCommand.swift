@@ -37,15 +37,19 @@ public enum VoiceCommand: String, CaseIterable, Codable, Sendable {
     }
 
     /// The command the words end with, pause or not: Koe's name then one of a command's verbs, as the last words. A
-    /// spelling of the name that is also an everyday word ("cool", "core") only counts as the first word of a sentence.
+    /// spelling of the name that is also an everyday word ("cool", "core") only counts as the first word of a sentence,
+    /// and only before the plain verbs (`plainVerbs`), never a discard. A question is never a command.
     public static func trailing(_ words: [TimedWord],
                                 enabled: Set<VoiceCommand> = Set(allCases)) -> VoiceCommandMatch? {
+        guard let last = words.last, last.text.last != "?" else { return nil }
         let keys = words.suffix(window).map { CustomDictionary.soundKey($0.text) }
         let heard = words.suffix(window).map { letters($0.text) }
         for command in allCases where enabled.contains(command) {
             for verb in command.verbKeys where keys.count > verb.count && Array(keys.suffix(verb.count)) == verb {
                 let before = Array(heard.dropLast(verb.count))
-                guard let nameLength = name(endingAt: before, inWords: words.dropLast(verb.count)) else { continue }
+                let plain = command.plainVerbs.map { $0.map(CustomDictionary.soundKey) }.contains(verb)
+                guard let nameLength = name(endingAt: before, inWords: words.dropLast(verb.count), everyday: plain)
+                else { continue }
                 let first = words[words.count - verb.count - nameLength]
                 return VoiceCommandMatch(command: command, start: first.start, end: words[words.count - 1].end)
             }
@@ -60,11 +64,11 @@ public enum VoiceCommand: String, CaseIterable, Codable, Sendable {
     public static let window = 1 + (names + everydayNames).map(\.count).max()! + allCases.flatMap(\.verbs).map(\.count).max()!
 
     /// How many words Koe's name takes at the end of `heard`, or nil when they don't end with it.
-    private static func name(endingAt heard: [String], inWords words: ArraySlice<TimedWord>) -> Int? {
+    private static func name(endingAt heard: [String], inWords words: ArraySlice<TimedWord>, everyday: Bool) -> Int? {
         if let name = names.first(where: { heard.count >= $0.count && Array(heard.suffix($0.count)) == $0 }) {
             return name.count
         }
-        guard let name = everydayNames.first(where: { heard.count >= $0.count && Array(heard.suffix($0.count)) == $0 })
+        guard everyday, let name = everydayNames.first(where: { heard.count >= $0.count && Array(heard.suffix($0.count)) == $0 })
         else { return nil }
         guard let before = words.dropLast(name.count).last else { return name.count }
         let gap = words[words.endIndex - name.count].start - before.end
@@ -106,6 +110,16 @@ public enum VoiceCommand: String, CaseIterable, Codable, Sendable {
         return said.map { $0.split(separator: " ").map(String.init) }
     }
 
+    /// The verbs an everyday spelling of the name ("Cool, complete.") may come before: only the ones that are hardly
+    /// ever said after "cool" or "key" in a sentence, and none for discard, so prose never throws a recording away.
+    public var plainVerbs: [[String]] {
+        switch self {
+        case .paste: [["paste"], ["paste", "it"], ["paste", "that"], ["complete"]]
+        case .copy: [["copy"], ["copy", "it"], ["copy", "that"]]
+        case .discard: []
+        }
+    }
+
     /// A few of the other ways to say it, for the settings.
     public var alternatives: [String] {
         switch self {
@@ -132,7 +146,7 @@ public enum VoiceCommand: String, CaseIterable, Codable, Sendable {
 
     /// Spellings of the name that are also everyday words: they count only as the first word of a sentence, or after a
     /// short pause, so "Cool, complete." pastes and "that's cool, copy" stays prose.
-    public static let everydayNames: [[String]] = [["who", "will"], ["who", "we"], ["coo", "ee"]] + everyday.sorted().map { [$0] }
+    public static let everydayNames: [[String]] = [["coo", "ee"]] + everyday.sorted().map { [$0] }
 
     private static let everyday: Set<String> = ["cool", "core", "coy", "quay", "kuwait", "key", "cue", "queue", "kay", "qa"]
 
