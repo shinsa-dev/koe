@@ -69,11 +69,11 @@ every merge, and [release.md](release.md) has the versions, the steps, the files
 Every pull request, every push to `main` and every merge queue run starts four jobs side by side, on GitHub's own
 runners; none waits on another, and none is skipped for the paths a change touches, so a required check never hangs:
 
-| Workflow | Job | Runner | What it runs | Budget |
+| Workflow | Job | Runner | What it runs | Budget (warm / cold) |
 |---|---|---|---|---|
 | Lint | `lint` | `ubuntu-24.04` | SwiftLint 0.65.1 `--strict`, actionlint, shellcheck on `build.sh` and `scripts/*.sh` | 25 s |
-| Test | `core` | `macos-26` | `KOE_CORE_ONLY=1 swift test`: KoeCore and its tests alone, from the newest build tree `main` saved | 35 s |
-| Test | `app` | `macos-26` | `swift build` of the whole app, from the newest build tree `main` saved | 60 s |
+| Test | `core` | `macos-26` | `KOE_CORE_ONLY=1 swift test`: KoeCore and its tests alone, from the newest build tree `main` saved | 35 s / 90 s |
+| Test | `app` | `macos-26` | `swift build` of the whole app, from the newest build tree `main` saved | 60 s / 150 s |
 | Test | `scripts` | `ubuntu-latest` | `python3 -m unittest discover -s scripts -p 'test_*.py'` | 15 s |
 
 - **Budgets.** Each job's last step, `scripts/ci-budget.sh <seconds>`, reads the age of the `Runner.Worker` among its
@@ -81,13 +81,18 @@ runners; none waits on another, and none is skipped for the paths a change touch
   both times. Time in the queue does not count; setup does. A slow job is a bug to find, never a budget to raise. `app` is the one exception: warm on GitHub's free macOS runner it
   measured 67 s with nothing to compile (11 s restoring its tree, 13 s before SwiftPM starts, 18 s fetching the
   packages, 21 s planning and linking, 7 s saving), so its budget is 60 s and a warm pull request run skips the save.
-- **Build trees.** Every push to `main` saves, and so does a pull request run that found no tree to restore, each macOS job's build tree under a key of
+  A macOS job that restored no build tree builds from scratch, so its budget step takes a cold budget instead:
+  150 s for `app` and 90 s for `core`, from cold runs of 119–129 s and 59–64 s. A warm run keeps the strict one.
+- **Build trees.** Every push to `main` saves, and so does a scheduled or manual run that missed its exact tree, and a pull request run that found no tree to restore, each macOS job's build tree under a key of
   the job, the Xcode and the commit (`app` adds `Package.resolved`). A pull request restores its own newest tree, or
   else `main`'s, as GitHub lets a pull request read `main`'s caches but not another pull request's. A checkout stamps every file
   with the time it wrote it, and Swift rebuilds any file whose time differs from the one it built, so before building
   `scripts/ci_source_times.py` gives each tracked file a time made from its content (its git blob id): an unchanged
   file gets the time `main`'s build saw and is skipped, and a changed one gets another time and compiles again, with
-  what depends on it. A pull request's first run before `main` has saved a tree builds from scratch, and runs over its budget.
+  what depends on it. GitHub evicts a cache nobody reads for 7 days, so Test also runs on `main` every 3 days
+  (`schedule`), and by hand from Actions → Test (`gh workflow run test.yml`): it reads `main`'s trees, and builds and
+  saves them again when they are gone. Release follows only push runs, so these never make a canary. A pull request's
+  first run before `main` has saved a tree builds from scratch, within its cold budget.
 - **`core`.** With `KOE_CORE_ONLY` set, `Package.swift` declares only `KoeCore` and `KoeCoreTests`, with no packages
   to fetch or build. CI runs it without `--disable-automatic-resolution`, since with that flag SwiftPM fetches every
   package pinned in `Package.resolved`; without it, SwiftPM drops the file from the throwaway checkout. Locally, keep
