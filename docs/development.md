@@ -73,8 +73,8 @@ Test also runs on `main` once a day, to keep its build trees from expiring (see 
 | Workflow | Job | Runner | What it runs | Budget |
 |---|---|---|---|---|
 | Lint | `lint` | `ubuntu-24.04` | SwiftLint 0.65.1 `--strict`, actionlint, shellcheck on `build.sh` and `scripts/*.sh` | 25 s |
-| Test | `core` | `macos-26` | `KOE_CORE_ONLY=1 swift test`: KoeCore and its tests alone, from the newest build tree `main` saved | 35 s, 90 s cold |
-| Test | `app` | `macos-26` | `swift build` of the whole app, from the newest build tree `main` saved | 60 s, 90 s saving, 180 s cold |
+| Test | `core` | `macos-26` | `KOE_CORE_ONLY=1 swift test`: KoeCore and its tests alone, from the newest build tree `main` saved | 35 s, 90 s cold or recompiling |
+| Test | `app` | `macos-26` | `swift build` of the whole app, from the newest build tree `main` saved | 60 s, 90 s saving, 180 s cold or recompiling |
 | Test | `scripts` | `ubuntu-latest` | `python3 -m unittest discover -s scripts -p 'test_*.py'` | 15 s |
 
 - **Budgets.** Each job's last step, `scripts/ci-budget.sh <seconds>`, reads the age of the `Runner.Worker` among its
@@ -84,7 +84,12 @@ Test also runs on `main` once a day, to keep its build trees from expiring (see 
   tree (every push to `main`, and a daily run that missed) took 67 to 73 s with nothing to compile, 7 to 11 s of it
   saving 250 MB, so it gets 90 s; the Budget step reads whether the save step ran.
   A macOS job that found no build tree to restore compiles everything, about 60 s for `core` and 120 to 142 s for
-  `app`, so it is held to a cold budget instead: 90 s and 180 s. A slow warm run still fails at 35 s, and at 60 s or 90 s.
+  `app`, so it is held to a cold budget instead: 90 s and 180 s. So is a run that restored a tree but compiled its own
+  targets again (`KoeCore` or `KoeCoreTests` for `core`, `Koe` or `KoeCore` for `app`): a change to a public type in
+  `KoeCore` rebuilds most of the tests, and such runs took 56 to 86 s for `core` and up to 101 s for `app`. The job
+  keeps its build output in a log, and `scripts/ci_compiled.py` reads it for those targets' `Compiling` lines (the
+  plugins' never count). The warm budgets hold only runs that compiled nothing: one still fails at 35 s, and at 60 s
+  or 90 s.
 - **Build trees.** Each macOS job saves its build tree on every push to `main`, on the daily run when `main` has moved
   on since its last tree, and on a pull request run that found no tree of its own, under a key of
   the job, the Xcode and the commit (`app` adds `Package.resolved`, a pull request `pr<n>`). A pull request restores its
