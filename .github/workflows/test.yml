@@ -41,14 +41,16 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .build/*
-          key: core-${{ runner.os }}-xcode-26.3-${{ github.sha }}
-          restore-keys: core-${{ runner.os }}-xcode-26.3-
+          key: core-${{ runner.os }}-xcode-26.3-${{ github.event_name == 'pull_request' && format('pr{0}-', github.event.number) || '' }}${{ github.sha }}
+          restore-keys: |
+            core-${{ runner.os }}-xcode-26.3-${{ github.event_name == 'pull_request' && format('pr{0}-', github.event.number) || '' }}
+            core-${{ runner.os }}-xcode-26.3-
       - run: python3 scripts/ci_source_times.py
       - run: swift test
       - if: >-
           github.event_name == 'push' ||
           (github.event_name == 'schedule' && steps.cache.outputs.cache-hit != 'true') ||
-          (github.event_name == 'pull_request' && steps.cache.outputs.cache-matched-key == '')
+          (github.event_name == 'pull_request' && !contains(steps.cache.outputs.cache-matched-key, format('-pr{0}-', github.event.number)))
         uses: actions/cache/save@v4
         with:
           path: .build/*
@@ -58,7 +60,7 @@ jobs:
         # A run that found no build tree to restore compiles everything (about 60 s), so it gets a cold budget.
         run: scripts/ci-budget.sh ${{ steps.cache.outputs.cache-matched-key != '' && '35' || '90' }}
 
-  # The whole app, so a compile error in Sources/Koe stays red. Main saves its build tree on every push and on a daily run when it has moved on, and a pull request run when it found none to restore; a
+  # The whole app, so a compile error in Sources/Koe stays red. Main saves its build tree on every push and on a daily run when it has moved on, and a pull request run when it found none of its own (keyed `pr<n>`); a
   # pull request starts from its own newest one, or main's; scripts/ci_source_times.py gives each file a time made from its content, so
   # only the files the pull request changed, and what depends on them, compile again. The cache lists `.build/*`, not `.build`: it archives a listed folder whole, so the
   # exclusion of the git mirrors only works on its children. The mirrors have a cache of their own, keyed on Package.resolved alone: without them SwiftPM
@@ -76,8 +78,10 @@ jobs:
           path: |
             .build/*
             !.build/repositories
-          key: app-${{ runner.os }}-xcode-26.3-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
-          restore-keys: app-${{ runner.os }}-xcode-26.3-${{ hashFiles('Package.resolved') }}-
+          key: app-${{ runner.os }}-xcode-26.3-${{ hashFiles('Package.resolved') }}-${{ github.event_name == 'pull_request' && format('pr{0}-', github.event.number) || '' }}${{ github.sha }}
+          restore-keys: |
+            app-${{ runner.os }}-xcode-26.3-${{ hashFiles('Package.resolved') }}-${{ github.event_name == 'pull_request' && format('pr{0}-', github.event.number) || '' }}
+            app-${{ runner.os }}-xcode-26.3-${{ hashFiles('Package.resolved') }}-
       - id: mirrors
         uses: actions/cache/restore@v4
         with:
@@ -93,7 +97,7 @@ jobs:
       - if: >-
           github.event_name == 'push' ||
           (github.event_name == 'schedule' && steps.cache.outputs.cache-hit != 'true') ||
-          (github.event_name == 'pull_request' && steps.cache.outputs.cache-matched-key == '')
+          (github.event_name == 'pull_request' && !contains(steps.cache.outputs.cache-matched-key, format('-pr{0}-', github.event.number)))
         uses: actions/cache/save@v4
         with:
           path: |

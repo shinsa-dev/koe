@@ -85,9 +85,11 @@ Test also runs on `main` once a day, to keep its build trees from expiring (see 
   A macOS job that found no build tree to restore compiles everything, about 60 s for `core` and 120 to 142 s for
   `app`, so it is held to a cold budget instead: 90 s and 180 s. A slow warm run still fails at 35 s and 60 s.
 - **Build trees.** Each macOS job saves its build tree on every push to `main`, on the daily run when `main` has moved
-  on since its last tree, and on a pull request run that found no tree to restore, under a key of
-  the job, the Xcode and the commit (`app` adds `Package.resolved`). A pull request restores its own newest tree, or
-  else `main`'s, as GitHub lets a pull request read `main`'s caches but not another pull request's. A checkout stamps every file
+  on since its last tree, and on a pull request run that found no tree of its own, under a key of
+  the job, the Xcode and the commit (`app` adds `Package.resolved`, a pull request `pr<n>`). A pull request restores its
+  own newest tree, or else `main`'s, as GitHub lets a pull request read `main`'s caches but not another pull request's.
+  A pull request whose diff from `main` is large, such as a stacked one that changes `KoeCore`, rebuilds that diff on
+  `main`'s tree, so it saves its own once and its later runs are warm. A checkout stamps every file
   with the time it wrote it, and Swift rebuilds any file whose time differs from the one it built, so before building
   `scripts/ci_source_times.py` gives each tracked file a time made from its content (its git blob id): an unchanged
   file gets the time `main`'s build saw and is skipped, and a changed one gets another time and compiles again, with
