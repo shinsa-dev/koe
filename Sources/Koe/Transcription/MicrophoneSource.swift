@@ -7,19 +7,23 @@ import os
 final class MicrophoneSource: AudioSource, @unchecked Sendable {
     // Creating the input node takes about 0.4 s and starting the device about as long again, so one engine lives for
     // the whole app, made ready at launch (`prewarm`), on its own queue: the session and the pill start the moment you
-    // ask and the audio follows. Every engine call goes through `queue`, in order.
+    // ask and the audio follows. Every engine call goes through `queue`, in order. The engine runs while a session or
+    // standby ("Hey Koe") wants audio, and `MicrophoneTap` sends each buffer to whichever has it.
     private static let queue = DispatchQueue(label: "studio.overclock.koe.microphone", qos: .userInteractive)
     private static let engine = AVAudioEngine()
-    nonisolated(unsafe) private static var running = false
-    private var queue: DispatchQueue { Self.queue }
-    private var engine: AVAudioEngine { Self.engine }
-    private var running: Bool {
-        get { Self.running }
-        set { Self.running = newValue }
-    }
-    private let stream = CaptureStream()
-    private var observer: NSObjectProtocol?
+    nonisolated(unsafe) private static var tapped = false
+    nonisolated(unsafe) private static var paused = false
+    nonisolated(unsafe) private static var observer: NSObjectProtocol?
+    private static let tap = MicrophoneTap.shared
     private static let log = Logger(subsystem: "studio.overclock.koe", category: "microphone")
+
+    private let stream = CaptureStream()
+    /// The standby time this session's audio starts from: a voice start keeps what you said after the phrase.
+    private let preroll: AudioTime?
+
+    init(preroll: AudioTime? = nil) {
+        self.preroll = preroll
+    }
 
     /// Builds the input node and readies the engine, so the first session only has to start the device.
     static func prewarm() {
@@ -30,40 +34,64 @@ final class MicrophoneSource: AudioSource, @unchecked Sendable {
         }
     }
 
+    /// Keeps the engine running between sessions and hands its audio to `listener`, or closes it again with nil.
+    static func standby(_ listener: (@Sendable ([Float], AudioTime) -> Void)?) {
+        queue.async {
+            tap.setStandby(listener)
+            if let error = follow() {
+                log.error("Could not listen for the wake phrase: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
     var currentTime: AudioTime { stream.currentTime }
     var level: Float { stream.level }
     var levels: LevelTrack { stream.levels }
 
     func start(recordingTo recording: URL?) throws {
         try stream.open(recording: recording)
-        queue.async { [self] in
+        let stream = stream
+        let preroll = preroll
+        Self.queue.async {
             guard !stream.isStopped else { return }
-            do {
-                try startEngine()
-                LatencyLog.shared.mark(.deviceStarted)
-            } catch {
+            Self.tap.handOver(to: stream, from: preroll)
+            if let error = Self.follow() {
                 Self.log.error("Could not open the microphone: \(error.localizedDescription, privacy: .public)")
+                Self.tap.release(stream)
                 stream.stop()
                 return
             }
-            observer = NotificationCenter.default.addObserver(
-                forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-            ) { [weak self] _ in
-                guard let self else { return }
-                queue.async { self.deviceChanged() }
-            }
+            LatencyLog.shared.mark(.deviceStarted)
         }
     }
 
-    private func startEngine() throws {
+    /// Runs the engine while anyone wants its audio and stops it once nobody does. On `queue`.
+    private static func follow() -> (any Error)? {
+        guard !tap.isFed else { return nil }
+        let wanted = tap.wantsAudio
+        do {
+            if wanted, !tapped {
+                try startEngine()
+            } else if wanted, !paused, !engine.isRunning {
+                try engine.start()
+            } else if !wanted, tapped {
+                stopEngine()
+            }
+        } catch {
+            return error
+        }
+        return nil
+    }
+
+    private static func startEngine() throws {
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else { throw AudioSourceError.noMicrophone }
         guard let converter = AudioConversion.toCapture(from: inputFormat) else { throw AudioSourceError.unconvertible }
-        let stream = stream
+        let tap = tap
         input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { buffer, _ in
             guard let converted = AudioConversion.convert(buffer, with: converter, to: CaptureStream.format) else { return }
-            stream.ingest(converted)
+            tap.deliver(converted)
         }
         engine.prepare()
         do {
@@ -72,26 +100,32 @@ final class MicrophoneSource: AudioSource, @unchecked Sendable {
             input.removeTap(onBus: 0)
             throw error
         }
-        running = true
+        tapped = true
+        if observer == nil {
+            observer = NotificationCenter.default.addObserver(
+                forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+            ) { _ in queue.async { deviceChanged() } }
+        }
     }
 
-    private func stopEngine() {
-        guard running else { return }
+    private static func stopEngine() {
+        guard tapped else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
-        running = false
+        tapped = false
         // Stopping frees what `prepare` allocated; ready it again so the next session only starts the device.
         engine.prepare()
     }
 
-    private func deviceChanged() {
-        guard !stream.isStopped else { return }
-        Self.log.info("Input device changed; restarting the microphone")
+    private static func deviceChanged() {
+        guard tapped else { return }
+        log.info("Input device changed; restarting the microphone")
         stopEngine()
+        guard tap.wantsAudio else { return }
         do {
             try startEngine()
         } catch {
-            Self.log.error("Could not restart the microphone: \(error.localizedDescription, privacy: .public)")
+            log.error("Could not restart the microphone: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -104,29 +138,132 @@ final class MicrophoneSource: AudioSource, @unchecked Sendable {
 
     func pause() {
         stream.pause()
-        queue.async { [self] in if running { engine.pause() } }
+        Self.queue.async {
+            Self.paused = true
+            if Self.tapped { Self.engine.pause() }
+        }
     }
 
     func resume() {
         stream.resume()
-        queue.async { [self] in
-            guard running else { return }
+        Self.queue.async {
+            Self.paused = false
+            guard Self.tapped else { return }
             do {
-                try engine.start()
+                try Self.engine.start()
             } catch {
                 Self.log.error("Could not resume the microphone: \(error.localizedDescription, privacy: .public)")
-                deviceChanged()
+                Self.deviceChanged()
             }
         }
     }
 
-    /// Ends the recording at once; the engine winds down on its queue.
+    /// Ends the recording at once; the engine winds down on its queue, or goes back to standby.
     func stop() {
         stream.stop()
-        queue.async { [self] in
-            if let observer { NotificationCenter.default.removeObserver(observer) }
-            observer = nil
-            stopEngine()
+        let stream = stream
+        Self.queue.async {
+            Self.tap.release(stream)
+            Self.paused = false
+            if let error = Self.follow() {
+                Self.log.error("Could not go back to standby: \(error.localizedDescription, privacy: .public)")
+            }
         }
+    }
+}
+
+/// Where the one input tap sends its audio: the open session's capture, or, between sessions while "Hey Koe" listens,
+/// a ring of the last seconds and the wake listener. Audio between sessions is only held in memory and read once by
+/// the wake listener; nothing of it is written anywhere.
+final class MicrophoneTap: @unchecked Sendable {
+    static let shared = MicrophoneTap()
+    static let ringSeconds: AudioTime = 10
+    private static let rate = CaptureStream.format.sampleRate
+
+    private let lock = NSLock()
+    private var session: CaptureStream?
+    private var standby: (@Sendable ([Float], AudioTime) -> Void)?
+    private var ring = AudioRing(seconds: ringSeconds, rate: rate)
+    /// Standby seconds: how much audio standby has heard.
+    private var clock: AudioTime = 0
+    private var feed: Task<Void, Never>?
+
+    var wantsAudio: Bool { lock.withLock { session != nil || standby != nil } }
+    /// A recording plays into the tap instead of the microphone (`--wake-file`).
+    var isFed: Bool { lock.withLock { feed != nil } }
+
+    func deliver(_ buffer: AVAudioPCMBuffer) {
+        guard let channel = buffer.floatChannelData?[0] else { return }
+        let heard = lock.withLock { () -> (() -> Void)? in
+            if let session {
+                session.ingest(buffer)
+                return nil
+            }
+            guard let standby else { return nil }
+            let samples = Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+            let time = clock
+            ring.append(samples, at: time)
+            clock += Double(samples.count) / Self.rate
+            return { standby(samples, time) }
+        }
+        heard?()
+    }
+
+    /// Sends the audio to `stream` from now on, after what standby heard from `start` on, in one step, so no buffer
+    /// falls between the two.
+    func handOver(to stream: CaptureStream, from start: AudioTime?) {
+        lock.withLock {
+            if let start, let buffer = Self.buffer(ring.samples(from: start)) { stream.ingest(buffer) }
+            ring.clear()
+            session = stream
+        }
+    }
+
+    func release(_ stream: CaptureStream) {
+        lock.withLock { if session === stream { session = nil } }
+    }
+
+    func setStandby(_ listener: (@Sendable ([Float], AudioTime) -> Void)?) {
+        lock.withLock {
+            standby = listener
+            if listener == nil { ring.clear() }
+        }
+    }
+
+    /// Standby audio between two standby times, as far as the ring still holds it.
+    func samples(from start: AudioTime, to end: AudioTime) -> [Float] {
+        lock.withLock { ring.samples(from: start, to: end) }
+    }
+
+    /// `--wake-file`: plays a recording into the tap at its own pace, then silence, as the microphone would.
+    func feed(_ url: URL) throws {
+        let file = try AVAudioFile(forReading: url)
+        guard let converter = AudioConversion.toCapture(from: file.processingFormat) else {
+            throw AudioSourceError.unconvertible
+        }
+        let chunk = AVAudioFrameCount(file.processingFormat.sampleRate / 10)
+        let task = Task.detached { [self] in
+            while let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: chunk),
+                  (try? file.read(into: buffer, frameCount: chunk)) != nil, buffer.frameLength > 0 {
+                if let converted = AudioConversion.convert(buffer, with: converter, to: CaptureStream.format) {
+                    deliver(converted)
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            while !Task.isCancelled, let silence = Self.buffer(Array(repeating: 0, count: 1600)) {
+                deliver(silence)
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        lock.withLock { feed = task }
+    }
+
+    private static func buffer(_ samples: [Float]) -> AVAudioPCMBuffer? {
+        guard !samples.isEmpty,
+              let buffer = AVAudioPCMBuffer(pcmFormat: CaptureStream.format, frameCapacity: AVAudioFrameCount(samples.count)),
+              let channel = buffer.floatChannelData?[0] else { return nil }
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        samples.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: samples.count) }
+        return buffer
     }
 }

@@ -76,13 +76,14 @@ final class SessionController {
         }
     }
 
-    func start() {
+    /// Starts a session, from `source` when given (a voice start's, holding what you said after the phrase).
+    func start(from source: (any AudioSource)? = nil) {
         guard !phase.isActive else { return }
         dismissal?.cancel()
         // A new session goes straight to its waveform, whatever the last one left in the pill.
         noticeDismissal?.cancel()
         notice = nil
-        let take = Take(source: makeSource(), root: archive.root)
+        let take = Take(source: source ?? makeSource(), root: archive.root)
         do {
             try FileManager.default.createDirectory(at: take.folder.url, withIntermediateDirectories: true)
             try take.source.start(recordingTo: take.audioURL)
