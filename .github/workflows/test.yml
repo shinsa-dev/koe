@@ -47,7 +47,7 @@ jobs:
       - run: swift test
       - if: >-
           github.event_name == 'push' ||
-          (github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true') ||
+          ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.cache.outputs.cache-hit != 'true') ||
           (github.event_name == 'pull_request' && steps.cache.outputs.cache-matched-key == '')
         uses: actions/cache/save@v4
         with:
@@ -92,7 +92,7 @@ jobs:
           key: ${{ steps.mirrors.outputs.cache-primary-key }}
       - if: >-
           github.event_name == 'push' ||
-          (github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true') ||
+          ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.cache.outputs.cache-hit != 'true') ||
           (github.event_name == 'pull_request' && steps.cache.outputs.cache-matched-key == '')
         uses: actions/cache/save@v4
         with:
