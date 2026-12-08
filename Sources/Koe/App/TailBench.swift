@@ -1,7 +1,7 @@
 import Foundation
 import KoeCore
 
-/// `Koe --bench [--model <id> | --refine] [--gain off] [count | audio files…]`: replays recorded sessions through the
+/// `Koe --bench [--model <id> | --refine | --commands | --wake] [--gain off] [count | audio files…]`: replays recorded sessions through the
 /// live window, fed 0.9 s at a time as the microphone would, and checks each ends with the same words as one decode of the whole recording.
 /// It prints how long the model took to load and each pass took, against the 0.9 s it has. It reads the newest
 /// sessions on this Mac with the default model, or the one named; nothing leaves it.
@@ -11,12 +11,7 @@ enum TailBench {
 
     static func run(_ arguments: [String]) async -> Int32 {
         var arguments = InputGain.dropFlag(from: arguments)
-        if let flag = arguments.firstIndex(of: "--refine") {
-            arguments.remove(at: flag)
-            arguments.removeAll { $0 == "--text" }
-            return await RefineBench.run(recordings(arguments.isEmpty ? [String(Int.max)] : arguments),
-                                         vocabulary: vocabulary)
-        }
+        if let other = await otherBench(arguments) { return other }
         guard let model = chosenModel(&arguments) else {
             let ids = TranscriptionModel.catalog.filter { $0.engine != .apple }.map(\.id.rawValue)
             print("Name a model to bench: \(ids.joined(separator: ", ")).")
@@ -60,6 +55,16 @@ enum TailBench {
         print("Endings complete: \(TailScore.total(results))")
         print("All steps: \(timings.summary)")
         return 0
+    }
+
+    /// `--refine`, `--commands` and `--wake` read every recording unless told otherwise; nil for the tail bench itself.
+    private static func otherBench(_ arguments: [String]) async -> Int32? {
+        let rest = arguments.filter { !["--refine", "--commands", "--wake", "--text"].contains($0) }
+        let files = recordings(rest.isEmpty ? [String(Int.max)] : rest)
+        if arguments.contains("--commands") { return await CommandBench.run(files) }
+        if arguments.contains("--wake") { return await WakeBench.run(files) }
+        if arguments.contains("--refine") { return await RefineBench.run(files, vocabulary: vocabulary) }
+        return nil
     }
 
     /// Replays one recording live and decodes it whole, printing how its ending and its timings compare.
@@ -137,7 +142,7 @@ enum TailBench {
         return gone.isEmpty ? "nothing" : gone.joined(separator: ", ")
     }
 
-    private static func savedWords(in folder: URL) -> [TimedWord]? {
+    static func savedWords(in folder: URL) -> [TimedWord]? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return (try? Data(contentsOf: folder.appending(path: SessionArchive.fileName)))
@@ -169,8 +174,9 @@ enum TailBench {
     }
 
     /// The live transcript a session of `samples` ends with, stepped as `WindowedTranscriber` steps a session, and how
-    /// long each step took.
-    static func replay(_ samples: [Float], decoder: any WindowDecoder) async throws -> (LiveTranscript, StepTimings) {
+    /// long each step took. `onStep` sees the transcript after each step, with how much audio was fed by then.
+    static func replay(_ samples: [Float], decoder: any WindowDecoder,
+                       onStep: ((LiveTranscript, AudioTime) -> Void)? = nil) async throws -> (LiveTranscript, StepTimings) {
         try await decoder.load()
         let buffer = SampleBuffer()
         var window = RollingWindow()
@@ -193,6 +199,7 @@ enum TailBench {
             let took = started.duration(to: clock.now)
             timings.record(Double(took.components.seconds) + Double(took.components.attoseconds) / 1e18)
             for update in updates { transcript.apply(update) }
+            onStep?(transcript, Double(min(fed, samples.count)) / WindowedTranscriber.rate)
             if ended { return (transcript, timings) }
         }
     }

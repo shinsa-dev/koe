@@ -22,7 +22,7 @@ is a dark HUD, like the notch: Shinsa's dark canvas over a blur of what is behin
 (`floatingSurface`, `Palette.hudRing`), dark whatever the theme. Copy is sentence case, full sentences, no em dashes.
 
 - One window: Settings, one page with no tabs: Koe's icon and name, then Shinsa's cards for Permissions, Dictation (with the Dictionary card under Transcription),
-  While you dictate, When you finish and General. No system toolbar; the page fades out under the window's controls. First launch
+  While you dictate, Voice commands, When you finish and General. No system toolbar; the page fades out under the window's controls. First launch
   opens it. Every shortcut can be changed: click it and press the new keys (`ShortcutRow`). Starting and
   finishing (Fn alone, watched by `FnKey` as Carbon cannot hold it; it needs Accessibility, and its monitors are added again once Accessibility flips, so no relaunch is needed. Koe only listens, so "Press 🌐 key to" in Keyboard settings should be Do Nothing; the shortcut row says so while it is not) works everywhere, so it needs ⌘, ⌃ or ⌥ (or to be Fn or a function key). The tools are ⌥⇧C to comment, ⌥⇧S for a
   screenshot and ⌥⇧R to record a clip. The screenshot works everywhere (see Screenshot on its own); `ShortcutCenter` holds
@@ -97,7 +97,8 @@ Sources/Koe/Settings/ The window: settings on one page
 Sources/Koe/Transcription/ Transcriber, ActiveTranscriber (picks the model), WindowedTranscriber with Parakeet
                    (FluidAudio) and Whisper (WhisperKit), AppleSpeechTranscriber (SpeechAnalyzer), ModelStore
                    (downloads), AudioSource: microphone and file
-Sources/Koe/Session/ SessionController: one session at a time, from the hotkey to the finished Session
+Sources/Koe/Session/ SessionController: one session at a time, from the hotkey to the finished Session;
+                   WakeListener ("Hey Koe" in standby)
 Sources/Koe/HUD/   The pill: a non-activating panel at the bottom of the screen, its waveform, the drop target
 Sources/Koe/Tools/ ToolCoordinator, ScreenFreezer, RegionPicker (the frozen-screen overlay), NoteCard, ToolPanel;
                    ClipTool, ClipRecorder, RecordingIndicator, ClipMovie, ClipReviewer (the clip tool)
@@ -136,6 +137,91 @@ Attachments:
 - The footer lists every file with its path, for terminal agents that read files rather than pasted images. The
   HTML flavor is the same text, markers in bold, with no images: the files paste in on their own, and a `file://`
   image in a web editor shows broken.
+
+## Voice commands
+
+A session can end without a key: say Koe's name and what to do as your last words, then pause.
+
+- **The phrases.** "Koe, paste" finishes, copies and presses ⌘V in the app in front, even with "Paste for you" off
+  (it still needs Accessibility; without it, it only copies). "Koe, copy" finishes and copies only. "Koe, discard"
+  throws the recording away, as the pill's discard does. The pill says what happened as it would for the button
+  ("Pasted for you", "Copied to clipboard", "Recording thrown away"). Each has a switch in the Voice commands card
+  (`VoiceCommandsGroup`), all on by default; one switched off is ordinary speech. Nothing in Koe is typed, so there
+  is no field to change them; instead each takes many verbs (`VoiceCommand.verbs`), and its row names a few:
+  paste also as "complete", "done", "send", "submit", "enter", "finish" and the like; copy as "copy that", "save",
+  "keep", "stop"; discard as "cancel", "delete", "scrap", "scratch that", "never mind", "throw it away". Each list
+  also holds how models mishear the verb ("compete", "coffee", "discord", "council"). No verb belongs to two
+  commands.
+- **Matching** (`VoiceCommand`, `KoeCore`). Only the last words count: a verb, by `CustomDictionary`'s sound key,
+  and before it Koe's name as a model may spell it. Read with `--bench --refine --text` on recordings of you saying
+  the commands, the models wrote "Koe" as Koei and "who will" (Whisper), cool, kue and QA (Fluid Speech Pro), Kuwait,
+  Kui and cool (Apple's), and coe and Kuwait live; `say` gives Co and "Co a". `VoiceCommand.names` holds those and
+  the spellings near them (Koi, Koey, Kwee, Kway, Kuei, Kore, "Ko e" and some forty more). "Who will" is left out:
+  only Whisper wrote it, which never reads live, and "Who will cancel" is a question you might end with. Spellings
+  that are also everyday words (`VoiceCommand.everydayNames`: cool, core, Kuwait, QA, key, queue, coy, quay) count
+  only as the first word of a sentence or after 0.3 s of pause (`VoiceCommand.nameGap`), as you stop before you
+  address Koe, and only before the plain verbs (`VoiceCommand.plainVerbs`: paste, complete, copy), never a discard:
+  "Cool, complete." pastes, while "that's cool, copy", "Key, stop." and "Cool, cancel." stay prose. A transcript
+  that ends in a question mark is never a command ("Koe, paste?"). Other punctuation and case don't matter.
+  `SessionController` reads the last `VoiceCommand.window` words. Apple's model is given "Koe" as a contextual
+  string while any command is on.
+- **The pause.** The command acts only once the `LevelTrack` has stayed at the noise floor for 0.8 s
+  (`VoiceCommand.pause`), counted from 0.2 s past the verb's end (`VoiceCommand.tail`), as models time a word's end
+  before its sound fades. So it acts 1 s after the verb's timed end. So "tell Koe, paste the link here" mid-sentence, with speech right after it, stays prose. `SessionController`
+  checks on every transcript update and on a 100 ms tick, so silence alone, with no new words, still ends it. It
+  never checks while a tool is open: what you say then is the tool's note.
+- **The cut.** The session saves when the command began (`Session.commandAt`). Every word from there is dropped from
+  the copy, `session.json`, Recent sessions, the refine (`RefinePlan`) and launch recovery, so a later pass never
+  brings the phrase back. The audio keeps it. A command with nothing before it throws the recording away and says
+  "Nothing to copy".
+- **Latency.** Finishing by voice is timed from the moment the command is recognized, like a key press, and keeps
+  the 50 ms cap; the 1 s of quiet before it is what you wait, not part of the cap.
+- **False triggers.** `Koe --bench --commands` replays every saved session a word at a time against its levels (or
+  the newest `count`, or the `audio.caf` files named; one without saved words, like `scripts/corpus.sh`'s clips,
+  streams through the live model as a session does) and prints each command it finds, marked a trigger when its pause
+  followed, and counts each spelling of the name it heard. With the wider verbs and names, on this Mac's 712
+  sessions (844 minutes) and the 30 corpus clips it found none; the name alone came up 11 times (Koei 8, Koi, Kueh,
+  Kuei), and the three commands it found as last words (you describing them mid-sentence: "Koei, complete, and that
+  should…", "kui cancel") were each followed by more speech, so none fired. The three commands spoken with `say` all
+  trigger, and "tell Koe, paste the link here and then keep going" stays prose (heard as "Telco pays the link").
+
+## Starting with "Hey Koe"
+
+Off by default (`KoeSettings.wakePhrase`, the first row of the Voice commands card). With it on and no session open,
+saying "Hey Koe" starts a session that already holds what you said right after the phrase.
+
+- **When it listens** (`WakePlan`, `KoeCore`). Only with the switch on, the microphone allowed, an input that isn't a
+  Bluetooth headset, Fluid Speech Pro or a Parakeet loaded as the live model, and no session open. Otherwise the
+  row says why, and the microphone closes between sessions as it does with the switch off. `InputDevice` reads
+  whether the default input's transport is Bluetooth and follows changes, such as AirPods connecting; headphones
+  used only for sound with the Mac's own microphone don't count. Apple's model is never used for it: it streams
+  and can't read a short stretch on its own.
+- **Standby** (`MicrophoneTap`). The one microphone engine keeps running and its tap feeds a ring of the last 10 s
+  (`AudioRing`) and `WakeListener`. Nothing of it is written to disk or kept past the ring.
+- **The gate** (`WakeGate`, `KoeCore`). Levels alone, every 50 ms: an utterance starts 10 dB over the room's floor (the
+  10th percentile of the last 10 s), needs 0.25 s of loud time, and ends after 0.4 s of quiet. Each utterance gets one
+  decode of its first 1.5 s (from 0.2 s before its onset), or less when it ends sooner, and nothing else is read: a
+  call or a video costs one decode until it falls quiet. A decode asked for while one runs is dropped, not queued.
+- **The phrase** (`WakePhrase`, `KoeCore`). "Hey" ("hay", "hei", "heh", "he", "hi", "hej") and then Koe's name as
+  `VoiceCommand.names` spells it, as the first decoded words, or the two run together ("Heiko"). "Hey cool" is
+  not the phrase: the everyday spellings (`everydayNames`) never wake, as "hey, cool" is ordinary speech.
+- **The hand-over.** A match starts a session with `MicrophoneSource(preroll:)`: the tap goes to the session in one
+  step, after the ring's audio from where the phrase ended, so nothing said after it is lost and no device restarts.
+  The start is timed from the match, like a key press, and keeps the 50 ms cap. Like a key start it trusts the last
+  answer about the microphone and asks again behind the session, throwing it away if access is gone. Standby stays
+  open through the session and listens again once it ends.
+- **What it costs.** The orange microphone dot stays on while it listens. Bluetooth headsets are left alone, as
+  holding their microphone drops their sound to call quality. A decode takes the live model on the Neural Engine for
+  about 40 ms (median, worst 99 ms). Over this Mac's recorded sessions, which are nearly all speech, `Koe --bench
+  --wake` counted about 12 decodes a minute (9,909 over 843 minutes), so the Neural Engine is busy under 1% of the
+  time. A quiet room costs far less: only the levels, a few multiplications per 50 ms on the CPU.
+  Wake decodes run beside a refine rather than waiting for it, as a refine can take a minute and "Hey Koe" would be
+  deaf after every session; they share the Neural Engine with it, and a session that starts pauses the refine as
+  before.
+- **False wakes.** `Koe --bench --wake` plays every saved session (or the newest `count`, or the files named) into
+  standby as the microphone would, reads each stretch the gate asks for with Fluid Speech Pro, and counts decodes and
+  wakes. Saved sessions are speech meant for the clipboard, so any wake in one is false: there were none in
+  this Mac's 707 sessions (843 minutes). A clip made with `say` ("Hey Koe, the deploy failed again…") wakes, read as "Heiko".
 
 ## The clipboard
 
@@ -263,6 +349,10 @@ that no longer exists is left out; with "Copy files with the text" off, only the
   an accuracy; a `reference.txt` in a session folder holding the right text is scored as the truth. It also times
   the live passes alone and again while a refine runs beside them, and how long each refine took. `--text` prints
   each transcript. Both benches take `--gain off` to hand the models the recording without `InputGain`.
+- **Command benchmark.** `Koe --bench --commands` counts voice commands where nobody meant one (Voice commands →
+  False triggers).
+- **Wake benchmark.** `Koe --bench --wake` counts decodes and false wakes in standby (Starting with "Hey Koe" →
+  False wakes).
 - **Input gain.** Microphones hand Koe speech around -28 dBFS, so `CaptureStream` runs `InputGain` (`KoeCore`) on a
   copy of each buffer before the transcriber and the waveform see it: it measures 10 ms blocks, moves only on blocks
   10 dB over the room's noise floor, aims speech at -18 dBFS, adds at most 18 dB, eases back to none 0.3 s into a

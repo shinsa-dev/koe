@@ -29,6 +29,12 @@ behaviour it describes. `docs/development.md` covers building, signing, updates 
   `scripts/corpus.sh` writes 30 clips with a `reference.txt` each (three speech levels) to
   `~/Library/Caches/Koe/Corpus`; `--bench --refine <that folder>/*/audio.caf` scores them against the truth, per
   level. Both benches take `--gain off` to compare without the input gain on the same recordings.
+  `--bench --commands` replays your saved sessions (or the files named, such as the corpus) a word at a time and
+  prints every voice command it finds and whether it would have fired; run it after any change to `VoiceCommand`.
+  `--bench --wake` plays recordings into standby, reads what `WakeGate` asks for and counts decodes and wakes (any
+  in a saved session is a false one); run it after any change to `WakeGate` or `WakePhrase`. With
+  `defaults write studio.overclock.koe.sandbox wakePhrase -bool true`, `scripts/sandbox.sh --with-models --wake-file
+  <caf> --print-session` plays the file into standby in place of the microphone.
 - Releases run in GitHub Actions (`docs/release.md`): `scripts/release_version.py` holds the version and appcast rules
   (`python3 -m unittest discover -s scripts -p 'test_*.py'`), `scripts/release.sh` the signing, notarizing, DMG and
   R2 steps. `actionlint .github/workflows/*.yml` and `shellcheck build.sh scripts/*.sh` lint them.
@@ -80,6 +86,14 @@ behaviour it describes. `docs/development.md` covers building, signing, updates 
   into a view or a menu: read its name from `ShortcutCenter.shared.name(_:)`.
 - Koe is a menu bar app (`LSUIElement`); while its window is open it switches to a regular app (Dock, ⌘Tab, menu
   bar) and back when it closes. Keep that when adding windows.
+- Voice commands (`VoiceCommand`) only act as the last words, after a pause, and never while a tool is open; the
+  words from `Session.commandAt` on are cut from every copy, refine and recovery. Add a heard spelling of the name
+  to `VoiceCommand.names` with a test; an everyday word ("cool") goes in `everydayNames`, which only counts at a
+  sentence start or after a pause, before `plainVerbs` only (never a discard). A question is never a command.
+  Never loosen the pause.
+- "Hey Koe" (`WakeListener`) is off by default and only listens while `WakePlan` says so. Standby audio is held in
+  memory, never saved, and `WakeGate` decodes each utterance once, its first 1.5 s; never decode standby audio
+  continuously. A match hands the running tap to the session (`MicrophoneTap.handOver`), never restarts the device.
 - Copy: sentence case (buttons and titles too), full sentences, no em dashes, American spelling.
 - A speech model plugs in behind `Transcriber`: add it to `TranscriptionModel.catalog` (KoeCore), download it in
   `ModelStore.fetch`, and give `WindowedTranscriber` a decoder that returns timed tokens, unless it streams on its own

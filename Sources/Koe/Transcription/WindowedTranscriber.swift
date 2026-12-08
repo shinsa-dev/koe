@@ -54,7 +54,11 @@ struct WindowedTranscriber: Transcriber {
 
     func transcribe(file: URL) async throws -> [TimedWord] {
         try await decoder.load()
-        let samples = RecordingGain.apply(try SampleBuffer.read(file))
+        return try await words(in: RecordingGain.apply(try SampleBuffer.read(file)))
+    }
+
+    /// What was said in `samples`, gained already, read in one pass.
+    func words(in samples: [Float]) async throws -> [TimedWord] {
         var transcript = LiveTranscript()
         let runs = TokenRuns.words(try await decoder.decodeWhole(samples).tokens)
         transcript.apply(TranscriptUpdate(runs: runs, isFinal: true, start: 0, end: Double(samples.count) / Self.rate))

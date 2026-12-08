@@ -45,6 +45,15 @@ struct RefinePlanTests {
         #expect(RefinePlan.refined(session, words: [TimedWord("Hello.", start: 0.1, end: 0.6)]) == nil)
         #expect(RefinePlan.refined(session, words: []) == nil)
     }
+
+    @Test func aRefineNeverBringsTheVoiceCommandBack() {
+        let session = Session(words: [TimedWord("helo", start: 0, end: 0.5)], commandAt: 1.0)
+        let heard = [TimedWord("Hello,", start: 0, end: 0.5), TimedWord("Koe,", start: 1.0, end: 1.3),
+                     TimedWord("paste.", start: 1.4, end: 1.8)]
+        #expect(RefinePlan.refined(session, words: heard)?.words.map(\.text) == ["Hello"])
+        let same = Session(words: [TimedWord("Hello", start: 0, end: 0.5)], commandAt: 1.0)
+        #expect(RefinePlan.refined(same, words: heard) == nil)
+    }
 }
 
 struct RefineQueueTests {

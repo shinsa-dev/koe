@@ -2,7 +2,7 @@ import KoeCore
 import SwiftUI
 
 /// Koe's settings on one page, in the order you meet them: permissions, starting, the speech model,
-/// your dictionary, the tools while you dictate, what happens when you finish, and the rest.
+/// your dictionary, the tools while you dictate, the voice commands, what happens when you finish, and the rest.
 struct SettingsPage: View {
     let library: SessionLibrary
     let permissions: PermissionCenter
@@ -56,6 +56,7 @@ struct SettingsPage: View {
                 }
                 PauseAudioRow(isOn: binding(\.pauseMedia), access: permissions.systemAudio, center: permissions)
             }
+            VoiceCommandsGroup(library: library, canPaste: canPaste)
             SettingsGroup(title: "When you finish") {
                 SettingRow(title: "Copy attachments with the text",
                            detail: "Screenshots, clips and files paste in after your words.") {
