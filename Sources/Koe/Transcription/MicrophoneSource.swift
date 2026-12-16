@@ -28,8 +28,7 @@ final class MicrophoneSource: AudioSource, @unchecked Sendable {
     /// Builds the input node and readies the engine, so the first session only has to start the device.
     static func prewarm() {
         queue.async {
-            let format = engine.inputNode.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else { return }
+            guard hasDevice(engine.inputNode) else { return }
             engine.prepare()
         }
     }
@@ -83,10 +82,18 @@ final class MicrophoneSource: AudioSource, @unchecked Sendable {
         return nil
     }
 
+    // With no input device the node's output format is still a 44.1 kHz placeholder; only the hardware side reads
+    // zero, and a tap installed then raises an exception Swift can't catch.
+    private static func hasDevice(_ input: AVAudioInputNode) -> Bool {
+        let hardware = input.inputFormat(forBus: 0)
+        let format = input.outputFormat(forBus: 0)
+        return hardware.sampleRate > 0 && hardware.channelCount > 0 && format.sampleRate > 0 && format.channelCount > 0
+    }
+
     private static func startEngine() throws {
         let input = engine.inputNode
+        guard hasDevice(input) else { throw AudioSourceError.noMicrophone }
         let inputFormat = input.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else { throw AudioSourceError.noMicrophone }
         guard let converter = AudioConversion.toCapture(from: inputFormat) else { throw AudioSourceError.unconvertible }
         let tap = tap
         input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { buffer, _ in
