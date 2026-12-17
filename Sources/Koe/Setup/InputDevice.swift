@@ -2,7 +2,8 @@ import CoreAudio
 import Foundation
 
 /// Whether the default input is a Bluetooth device. Opening a headset's microphone drops it to call quality for as
-/// long as it stays open, so "Hey Koe" doesn't listen through one (`WakePlan.bluetooth`).
+/// long as it stays open, so "Hey Koe" doesn't listen through one (`WakePlan.bluetooth`) and `MicrophoneSource`
+/// keeps no engine for one between sessions.
 @MainActor @Observable
 final class InputDevice {
     static let shared = InputDevice()
@@ -31,6 +32,7 @@ final class InputDevice {
         let next = Self.transport(of: Self.defaultDevice()).map(Self.isBluetooth) ?? false
         guard next != isBluetooth else { return }
         isBluetooth = next
+        MicrophoneSource.inputChanged()
         onChange?()
     }
 
@@ -38,15 +40,24 @@ final class InputDevice {
         transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
     }
 
-    private static func defaultDevice() -> AudioDeviceID? {
-        var address = defaultInput
+    /// Whether there is any input to record from. A Mac with no built-in microphone has none until one is connected.
+    nonisolated static var isPresent: Bool { defaultDevice() != nil }
+
+    private nonisolated static func defaultDevice() -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
         var device = AudioDeviceID(0)
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)
         let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device)
         return status == noErr && device != kAudioObjectUnknown ? device : nil
     }
 
-    private static func transport(of device: AudioDeviceID?) -> UInt32? {
+    /// The same answer as `isBluetooth`, read now, for the microphone's own queue.
+    nonisolated static var defaultIsBluetooth: Bool { transport(of: defaultDevice()).map(isBluetooth) ?? false }
+
+    private nonisolated static func transport(of device: AudioDeviceID?) -> UInt32? {
         guard let device else { return nil }
         var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyTransportType,
                                                  mScope: kAudioObjectPropertyScopeGlobal,

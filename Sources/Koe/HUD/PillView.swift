@@ -62,7 +62,7 @@ private enum PillContent: Equatable {
             self = .notice(PillNotice(kind: .neutral, title: "Drop to attach", detail: "At this moment in what you say",
                                       icon: .paperclip))
         } else if case .failed(let reason) = phase {
-            self = .notice(PillNotice(kind: .failure, title: "Koe couldn't start", detail: reason))
+            self = .notice(.failure(reason))
         } else if let notice {
             self = .notice(notice)
         } else {
