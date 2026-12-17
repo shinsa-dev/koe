@@ -47,7 +47,9 @@ is a dark HUD, like the notch: Shinsa's dark canvas over a blur of what is behin
   the speech model attaches; the model then catches up on what it missed. The model's setup (`SpeechSetup`: locale,
   assets, format) is worked out at launch and kept. Starting takes a few milliseconds: the microphone engine is
   prepared at launch and again after each session, so a start only asks the device to run, and the audio follows on
-  the engine's own queue. Asking macOS about the microphone takes 50 to 100 ms, so a start trusts the last answer and
+  the engine's own queue. A Bluetooth headset is the exception: an engine that merely exists for its microphone
+  holds it at call quality, so with one as the input the engine is made at each start (about 0.1 s more before the
+  first audio) and let go when the session ends. Asking macOS about the microphone takes 50 to 100 ms, so a start trusts the last answer and
   asks again behind the session (`MicrophoneGate`); if access is gone, the session is thrown away and setup opens.
   Only an answer other than granted is asked before starting.
 - **Finishing copies within 50 ms** (`Delivery`): when you finish, the audio ends at once and the model's last pass

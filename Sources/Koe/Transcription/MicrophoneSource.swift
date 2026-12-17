@@ -5,12 +5,15 @@ import os
 /// The default input device, through AVAudioEngine's input tap. When the device changes mid-session (AirPods
 /// connect, a mic is unplugged) the engine stops; the source picks up the new device and records on.
 final class MicrophoneSource: AudioSource, @unchecked Sendable {
-    // Creating the input node takes about 0.4 s and starting the device about as long again, so one engine lives for
-    // the whole app, made ready at launch (`prewarm`), on its own queue: the session and the pill start the moment you
-    // ask and the audio follows. Every engine call goes through `queue`, in order. The engine runs while a session or
-    // standby ("Hey Koe") wants audio, and `MicrophoneTap` sends each buffer to whichever has it.
+    // Creating the input node takes about 0.4 s and starting the device about as long again, so one engine is kept,
+    // made ready at launch (`prewarm`), on its own queue: the session and the pill start the moment you ask and the
+    // audio follows. Every engine call goes through `queue`, in order. The engine runs while a session or standby
+    // ("Hey Koe") wants audio, and `MicrophoneTap` sends each buffer to whichever has it.
+    //
+    // A Bluetooth headset drops to call quality as soon as an input node exists for it, running or not, and stays
+    // there until the engine is gone. So with one as the input the engine only lives while it runs.
     private static let queue = DispatchQueue(label: "studio.overclock.koe.microphone", qos: .userInteractive)
-    private static let engine = AVAudioEngine()
+    nonisolated(unsafe) private static var kept: AVAudioEngine?
     nonisolated(unsafe) private static var tapped = false
     nonisolated(unsafe) private static var paused = false
     nonisolated(unsafe) private static var observer: NSObjectProtocol?
@@ -27,10 +30,14 @@ final class MicrophoneSource: AudioSource, @unchecked Sendable {
 
     /// Builds the input node and readies the engine, so the first session only has to start the device.
     static func prewarm() {
+        queue.async { rest() }
+    }
+
+    /// The default input became a Bluetooth headset or stopped being one: lets go of an idle engine or readies one.
+    static func inputChanged() {
         queue.async {
-            let format = engine.inputNode.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else { return }
-            engine.prepare()
+            guard !tapped else { return }
+            rest()
         }
     }
 
@@ -49,6 +56,7 @@ final class MicrophoneSource: AudioSource, @unchecked Sendable {
     var levels: LevelTrack { stream.levels }
 
     func start(recordingTo recording: URL?) throws {
+        guard InputDevice.isPresent || Self.tap.isFed else { throw AudioSourceError.noMicrophone }
         try stream.open(recording: recording)
         let stream = stream
         let preroll = preroll
@@ -72,21 +80,69 @@ final class MicrophoneSource: AudioSource, @unchecked Sendable {
         do {
             if wanted, !tapped {
                 try startEngine()
-            } else if wanted, !paused, !engine.isRunning {
-                try engine.start()
-            } else if !wanted, tapped {
+            } else if wanted, !paused, let kept, !kept.isRunning {
+                try kept.start()
+            } else if !wanted {
                 stopEngine()
             }
         } catch {
+            if !tapped { rest() }
             return error
         }
         return nil
     }
 
+    // With no input device the node's output format is still a 44.1 kHz placeholder; only the hardware side reads
+    // zero. While a headset changes quality the two sides can differ. A tap installed in either state raises an
+    // exception Swift can't catch.
+    private static func hasDevice(_ input: AVAudioInputNode) -> Bool {
+        let hardware = input.inputFormat(forBus: 0)
+        let format = input.outputFormat(forBus: 0)
+        return hardware.sampleRate > 0 && hardware.channelCount > 0 && format.sampleRate == hardware.sampleRate
+            && format.channelCount > 0
+    }
+
+    private static func engine() -> AVAudioEngine {
+        if let kept { return kept }
+        let engine = AVAudioEngine()
+        kept = engine
+        observer = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+        ) { _ in queue.async { deviceChanged() } }
+        return engine
+    }
+
+    private static func forget() {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+        kept = nil
+    }
+
+    /// A new engine for a changed device, as the old one keeps the formats it first read. The old one lives until
+    /// the new one has its input node, so a headset is held at call quality throughout and doesn't swing back.
+    private static func renew() {
+        let old = kept
+        forget()
+        _ = engine().inputNode
+        withExtendedLifetime(old) {}
+    }
+
+    /// What an idle engine does: stays prepared, or goes away while the input is a Bluetooth headset.
+    private static func rest() {
+        if InputDevice.defaultIsBluetooth {
+            forget()
+        } else if InputDevice.isPresent {
+            let engine = engine()
+            guard hasDevice(engine.inputNode) else { return }
+            engine.prepare()
+        }
+    }
+
     private static func startEngine() throws {
+        let engine = engine()
         let input = engine.inputNode
+        guard hasDevice(input) else { throw AudioSourceError.noMicrophone }
         let inputFormat = input.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else { throw AudioSourceError.noMicrophone }
         guard let converter = AudioConversion.toCapture(from: inputFormat) else { throw AudioSourceError.unconvertible }
         let tap = tap
         input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { buffer, _ in
@@ -101,31 +157,36 @@ final class MicrophoneSource: AudioSource, @unchecked Sendable {
             throw error
         }
         tapped = true
-        if observer == nil {
-            observer = NotificationCenter.default.addObserver(
-                forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-            ) { _ in queue.async { deviceChanged() } }
-        }
     }
 
     private static func stopEngine() {
-        guard tapped else { return }
+        halt()
+        // Stopping frees what `prepare` allocated; ready it again so the next session only starts the device.
+        rest()
+    }
+
+    private static func halt() {
+        guard tapped, let engine = kept else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         tapped = false
-        // Stopping frees what `prepare` allocated; ready it again so the next session only starts the device.
-        engine.prepare()
     }
 
-    private static func deviceChanged() {
-        guard tapped else { return }
-        log.info("Input device changed; restarting the microphone")
-        stopEngine()
-        guard tap.wantsAudio else { return }
+    // A session that starts while a headset is still on its way back from call quality gets a change a moment
+    // later. Until the new format is there the device reads as missing, so a failed restart tries again.
+    private static func deviceChanged(attempt: Int = 0) {
+        guard tap.wantsAudio, !tap.isFed, attempt > 0 ? !tapped : true else { return }
+        if attempt == 0 { log.info("Input device changed; restarting the microphone") }
+        halt()
+        renew()
         do {
             try startEngine()
         } catch {
-            log.error("Could not restart the microphone: \(error.localizedDescription, privacy: .public)")
+            guard attempt < 20 else {
+                log.error("Could not restart the microphone: \(error.localizedDescription, privacy: .public)")
+                return
+            }
+            queue.asyncAfter(deadline: .now() + .milliseconds(100)) { deviceChanged(attempt: attempt + 1) }
         }
     }
 
@@ -140,7 +201,7 @@ final class MicrophoneSource: AudioSource, @unchecked Sendable {
         stream.pause()
         Self.queue.async {
             Self.paused = true
-            if Self.tapped { Self.engine.pause() }
+            if Self.tapped { Self.kept?.pause() }
         }
     }
 
@@ -148,9 +209,9 @@ final class MicrophoneSource: AudioSource, @unchecked Sendable {
         stream.resume()
         Self.queue.async {
             Self.paused = false
-            guard Self.tapped else { return }
+            guard Self.tapped, let engine = Self.kept else { return }
             do {
-                try Self.engine.start()
+                try engine.start()
             } catch {
                 Self.log.error("Could not resume the microphone: \(error.localizedDescription, privacy: .public)")
                 Self.deviceChanged()
